@@ -12,6 +12,8 @@
 gh workflow run publish-npm.yml --ref main -f tag=v3.2.3 -f auth_check_only=true
 ```
 
-该模式验证两个包均能从 npm 获得本次运行的 OIDC 发布凭据。npm dry run 只做认证与发布预检。两个上传步骤由工作流输入显式禁用，`latest` 与已发布内容不变。此检查只证明短期凭据可以签发。新建绑定须在 npm 给出的 48 小时窗口内完成一次实际发布，才能完成验证并与仓库的不可变身份绑定。首次实际发布及绑定状态确认后，再移除旧的 `NPM_TOKEN` 仓库 secret。超过窗口且绑定过期时，需要重新创建绑定。
+该模式验证两个包均能从 npm 获得本次运行的 OIDC 发布凭据。npm dry run 只做认证与发布预检。两个上传步骤由工作流输入显式禁用，`latest` 与已发布内容不变。核验后还要查看两个包的 Trusted Publisher 状态。2026-11-30 的 [GitHub Actions 实测](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/actions/runs/46292814611) 成功完成 OIDC 交换，两个上传步骤都被跳过。随后 npm 将两个绑定从 `Pending validation` 更新为 `Valid`。确认两项均为 `Valid` 后移除旧的 `NPM_TOKEN` 仓库 secret。
+
+npm 官方文档要求在新建绑定后的 48 小时内完成首次成功发布。若授权检查后页面仍为 `Pending validation`，按 npm 的期限在下一次实际发布中完成验证。过期的绑定需要重新创建。
 
 [npm Trusted Publishing 文档](https://docs.npmjs.com/trusted-publishers/)
