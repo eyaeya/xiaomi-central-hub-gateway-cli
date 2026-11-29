@@ -21,6 +21,10 @@
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。npm 包：[`@eyaeya/xgg-cli`](https://www.npmjs.com/package/@eyaeya/xgg-cli)、[`@eyaeya/xgg-core`](https://www.npmjs.com/package/@eyaeya/xgg-core)。
 
+## v3.2.3：修复米家扫码与规则列表
+
+`xgg cloud login --wait` 先发起长轮询再输出二维码，修复扫码确认页的 `70036`。未登录的小米账号浏览器会进入网页登录页。规则列表现在可以读取带 `ax`、`ay` 的画布设置，导出、写前快照和写回时也会保留扩展字段。CLI、Core 与完整 Skill 同步为 3.2.3。
+
 ## v3.2.2：精确识别 Skill 安装目录
 
 修复额外目录发现的误报：无关应用配置目录不可访问时，不再推断其中存在更新失败的 Skill。常见 Agent 路径、显式自定义路径和已确认的 Skill 目录仍保留权限错误报告。CLI、Core 与完整 Skill 同步为 3.2.2，保留下面的自动更新能力。
@@ -107,14 +111,13 @@ xgg status --base-url <USER_PROVIDED_URL>
 ### Agent 友好的扫码流程
 
 ```bash
-xgg cloud login
-# 已有可用授权时 authenticated=true，无需再次扫码。
-# 否则 Agent 展示 qrMarkdown 指向的本地二维码，请用户用米家 App 扫码确认。
-xgg cloud login --complete --wait-ms 30000
-xgg cloud status
+xgg cloud login --wait
+# 已有授权时直接返回 authenticated=true。
+# 收到 waiting 后，保持本命令运行，展示 qrMarkdown 并用米家 App 扫码确认。
+# 授权完成后另行运行：xgg cloud status
 ```
 
-`login` 返回 `qrImagePath`、`qrMarkdown`、`expiresAt` 与 `nextAction`，Agent 可以把二维码直接展示在对话中。不支持本地图片的环境可使用 `qrUrl` / `loginUrl`。开始和完成是两个有界步骤，扫码尚未完成时可再次 `--complete`；过期或需要重新开始时用 `xgg cloud login --restart`。二维码和登录链接属于临时授权材料，不应进入公开日志或仓库。
+`--wait` 逐行输出 JSON。只支持在命令结束后读取结果时，用 `xgg cloud login` 取得二维码，先异步启动返回的 `nextCommand.argv`，再展示二维码并扫码。等待结束仍为 `pending` 时立即续接同一码；过期后重新生成。二维码和登录链接属于临时授权材料，应保留在当前授权会话。
 
 默认复用与上游兼容的 `~/.config/mijia-api/auth.json`，也支持 `--auth-file` / `XGG_CLOUD_AUTH_FILE`。一次扫码后，已有授权可以复用、刷新；撤销、过期或账号验证仍可能要求重新扫码。云端授权与网关会话彼此独立，`cloud status` 和 `status` 分别检查；`cloud logout` 删除共用授权文件后，上游工具也需要重新授权。
 
@@ -512,14 +515,13 @@ export XGG_SNAPSHOTS_DIR="$PWD/snapshots"
 
 云端变更使用独立的私有操作快照，不依赖网关 dump。可读属性的写前原值固定从设备 RPC 读取，读取失败则不写入；动作、场景、语音和只写属性仅记录审计，不能当作可撤销备份。真实快照必须留在私有目录并排除提交。
 
-装好之后，Agent 优先运行 `xgg cloud login`：已有授权直接复用，否则在对话中展示返回的二维码，引导用户用**米家 App 扫码确认**，再运行 `--complete`。从设备清单确定实际中枢 DID 后，使用 `xgg cloud gateway login --did <DID>` 自主登录；只有目标不支持该路径或用户选择手动登录时，才索取对应中枢页面的地址与六位码。
+装好之后，Agent 优先运行 `xgg cloud login --wait`，保持轮询运行并展示二维码，引导用户用**米家 App 扫码确认**。两步模式先异步运行返回的 `nextCommand.argv`，再展示二维码。从设备清单确定实际中枢 DID 后，使用 `xgg cloud gateway login --did <DID>` 自主登录；只有目标不支持该路径或用户选择手动登录时，才索取对应中枢页面的地址与六位码。
 
 ## 快速开始
 
 ```bash
-xgg cloud login
-# 若提示需要授权：Agent 展示二维码，用户用米家 App 扫码确认后再执行：
-xgg cloud login --complete
+xgg cloud login --wait
+# 若需新授权，在等待命令仍运行时用米家 App 扫码确认。
 xgg cloud device list
 xgg cloud gateway login --did <GATEWAY_DID>
 # 将成功结果中的 baseUrl 原样填入，仅为当前 shell 明确选择目标。

@@ -1,4 +1,12 @@
-# xgg v3.2.2 · 修正 Skill 目录发现误报
+# xgg v3.2.3 · 修复米家扫码与规则列表
+
+- **扫码确认。** `xgg cloud login --wait` 发起小米长轮询后才输出二维码。兼容两步模式，默认续接命令等待 60 秒，先启动续接再扫码。修复无小米会话的浏览器显示 `70016` JSON、无法进入登录页的问题。[#216](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/issues/216) · [#218](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/pull/218)
+- **规则图。** `userData.transform` 中的四个基础数值字段仍会校验。`ax`、`ay` 等扩展字段会保留，避免一条规则使整个列表、导出或写前快照失败。[#214](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/issues/214) · [#217](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/pull/217)
+- **Agent Skill。** CLI、Core 和随包 `xgg-rule-authoring` Skill 同步为 3.2.3。已有受管理的安装可运行 `xgg update` 完成升级，收到提示后重新读取 Skill 入口和当前任务的参考指南。
+
+真实小米服务已验证未开始长轮询时的 `70036`、开始后的状态，以及无会话浏览器登录页。完整手机扫码确认由 Issue 报告者实测。规则图回归使用其脱敏响应，在模拟网关验证了导出、带快照写入和回读。
+
+## v3.2.2 历史 · 修正 Skill 目录发现误报
 
 3.2.1 正式发布后的本机自动升级已成功同步 CLI 与共享 Skill，但额外目录扫描把无权访问的无关应用配置目录误报为 Skill 同步失败。本补丁只在确认额外目录存在 skills 子目录后才把它作为候选；已知 Agent 目录、显式自定义路径及已发现 Skill 的真实权限错误继续逐路径报告。
 
@@ -200,10 +208,10 @@ v2.2.0 轮次的已有授权复用和**从新扫码到中枢的完整链路**均
 按 [README 安装流程](README.md#安装人类与-ai-agent) 安装 CLI，并用对应版本的 Git tag 安装完整 Skill，包含 `references/`。已有安装也要同步更新 Skill，不能只替换二进制。
 
 ```bash
-npm install -g @eyaeya/xgg-cli@3.2.2
+npm install -g @eyaeya/xgg-cli@3.2.3
 xgg --version
 xgg cloud --help
-npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.2.2 --global --all
+npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.2.3 --global --all
 ```
 
 Agent 仍须执行 README 的全局 Skill 发现验证，确认实际调用者能够加载该 Skill。源码开发则运行 `pnpm install`、`pnpm build`，通过 `node packages/cli/dist/cli.js` 调用当前 checkout，并用 `skills add .` 安装同一份指南。
