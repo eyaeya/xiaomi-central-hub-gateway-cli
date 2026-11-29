@@ -1,17 +1,8 @@
 import { z } from 'zod';
 import { NodeUnion } from './nodes/index.js';
 
-// F57 (2026-05-30) — ai-config bundle persists `userData.transform` as a
-// strict 4-key numeric quad `{x, y, scale, rotate}`. Every persistent
-// write literal in the bundle (graphConfig default, addRule init,
-// ADD_TAB fallback, duplicate-rule path) uses exactly these 4 keys,
-// and every real-gateway dump observed across M3→M14 snapshots matches
-// (including signed integers like `{x:-6, y:-4267, scale:1, rotate:0}`
-// from skill-walk/pre-clear-dump). The in-memory transformTool also
-// carries a 5th `temp` field but it is NEVER persisted. Tighten to
-// match the actual wire contract; the surrounding UserData stays
-// .passthrough() so unrelated future fields (e.g. UI-only tags) still
-// flow through without an unrelated breakage.
+// The editor persists extra viewport fields (e.g. ax and ay in #214).
+// Keep them when a rule summary is exported, snapshotted, or sent back.
 const Transform = z
   .object({
     x: z.number(),
@@ -19,7 +10,7 @@ const Transform = z
     scale: z.number(),
     rotate: z.number(),
   })
-  .strict();
+  .passthrough();
 
 // F66c (2026-05-31) — `tags` is the UI rule-filter dimension. Bundle
 // ai-config-v5 builds `userData.tags = filter(checked && inputValue).map(label)`

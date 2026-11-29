@@ -4,12 +4,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { GatewayError, dumpBeforeWrite } from '../dist/index.js';
+import { GatewayError, dumpBeforeWrite, exportRule } from '../dist/index.js';
 import { GraphSetRequest } from '../dist/schemas/rule.js';
 import { VariableCreateRequest } from '../dist/schemas/variable.js';
 
 const baseUrl = 'http://gateway.invalid';
 const agentStartedAt = '2026-07-19T00:00:00.000Z';
+const ruleListWithExtendedViewport = JSON.parse(
+  await readFile(
+    new URL('../../../fixtures/responses/rules/list-transform-extensions.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 function ruleSummary(id = 'rule-1') {
   return {
@@ -85,7 +91,7 @@ test('pre-write artifact contains replayable rules, variables, and backup contex
   const root = await mkdtemp(join(tmpdir(), 'xgg-snapshot-integrity-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const snapshotsDir = join(root, 'snapshots');
-  const cfg = ruleSummary();
+  const [standardCfg, cfg] = ruleListWithExtendedViewport;
   const nodes = ruleNodes();
   const variable = {
     type: 'number',
@@ -103,8 +109,9 @@ test('pre-write artifact contains replayable rules, variables, and backup contex
       case '/api/getDevList':
         return { devList: {} };
       case '/api/getGraphList':
-        return [cfg];
+        return ruleListWithExtendedViewport;
       case '/api/getGraph':
+        if (params.id === standardCfg.id) return { id: standardCfg.id, nodes: [] };
         assert.deepEqual(params, { id: cfg.id });
         return { id: cfg.id, nodes };
       case '/api/getVarScopeList':
@@ -135,7 +142,10 @@ test('pre-write artifact contains replayable rules, variables, and backup contex
   assert.equal(snapshot.kind, 'xgg-pre-write-rollback');
   assert.equal(snapshot.schemaVersion, 1);
   assert.deepEqual(snapshot.devices, {});
-  assert.deepEqual(snapshot.rules, [{ id: cfg.id, cfg, nodes }]);
+  assert.deepEqual(snapshot.rules, [
+    { id: standardCfg.id, cfg: standardCfg, nodes: [] },
+    { id: cfg.id, cfg, nodes },
+  ]);
   assert.deepEqual(snapshot.variables, { global: { marker: variable } });
   assert.deepEqual(snapshot.backup, {
     from: 'fds',
@@ -149,7 +159,7 @@ test('pre-write artifact contains replayable rules, variables, and backup contex
 
   // A rule can be fed back to the graph-set shape, and a variable entry has
   // every create payload field needed to reconstruct its config and value.
-  assert.deepEqual(GraphSetRequest.parse(snapshot.rules[0]), { id: cfg.id, cfg, nodes });
+  assert.deepEqual(GraphSetRequest.parse(snapshot.rules[1]), { id: cfg.id, cfg, nodes });
   const variableCreate = {
     scope: 'global',
     id: 'marker',
@@ -169,6 +179,7 @@ test('pre-write artifact contains replayable rules, variables, and backup contex
       '/api/getDevList',
       '/api/getGraphList',
       '/api/getGraph',
+      '/api/getGraph',
       '/api/getVarScopeList',
       '/api/getVarList',
       '/api/getBackupList',
@@ -179,6 +190,29 @@ test('pre-write artifact contains replayable rules, variables, and backup contex
   if (process.platform !== 'win32') {
     assert.equal((await stat(path)).mode & 0o777, 0o600);
   }
+});
+
+test('rule export keeps viewport extensions in the graph-set body', async () => {
+  const [, cfg] = ruleListWithExtendedViewport;
+  const gateway = fakeGateway((method, params) => {
+    if (method === '/api/getGraphList') return ruleListWithExtendedViewport;
+    if (method === '/api/getGraph') return { id: params.id, nodes: [] };
+    throw new Error(`unexpected method: ${method}`);
+  });
+
+  const exported = await exportRule({
+    ruleId: cfg.id,
+    baseUrl,
+    store: gateway.store,
+    ipcClient: gateway.ipcClient,
+  });
+  const shell = exported.commands.find((command) => command.kind === 'rule-set-body');
+  assert.ok(shell);
+  assert.deepEqual(GraphSetRequest.parse(JSON.parse(shell.bodyJson)), {
+    id: cfg.id,
+    cfg,
+    nodes: [],
+  });
 });
 
 test('pre-write collection fails closed and creates no artifact on a required read failure', async (t) => {
