@@ -2,6 +2,10 @@
 
 米家云端设备控制与小米中枢网关极客版命令行工具。安装后提供 `xgg`：直接读写米家设备，自主取码登录中枢，读取设备/规则/变量，编辑自动化规则图、管理变量与备份、学习家庭习惯，并读取规则运行日志与 trace。
 
+## v3.2.3：修复米家扫码与规则列表
+
+`xgg cloud login --wait` 先发起长轮询再输出二维码，修复扫码确认页的 `70036`。未登录的小米账号浏览器会进入网页登录页。规则列表现在可以读取带 `ax`、`ay` 的画布设置，导出、写前快照和写回时也会保留扩展字段。CLI、Core 与完整 Skill 同步为 3.2.3。
+
 ## v3.2.2：精确识别 Skill 安装目录
 
 修复额外目录发现的误报：无关应用配置目录不可访问时，不再推断其中存在更新失败的 Skill。常见 Agent 路径、显式自定义路径和已确认的 Skill 目录仍保留权限错误报告。CLI、Core 与完整 Skill 同步为 3.2.2，保留下面的自动更新能力。
@@ -49,7 +53,7 @@ v3.2.1 起自动同步已识别的安装副本，首次安装仍需完成下面�
 
 原生 TypeScript `xgg cloud`，无需 Python、uv 或运行中的网关 daemon。米家扫码授权后，可以发现家庭/房间/设备、读取和设置属性、执行动作，访问场景、耗材、统计和小爱音箱；需要中枢时，再通过云端自主取得六位码并复用本地会话。v3.0.1 补齐五类 11 款中枢候选的查找指引，沿用 v3.0.0 的未知 IP 定位与手动回退，以及 v2.2.0 的云端能力；规则、习惯学习、导入导出、设备替换及写入保护继续保留。
 
-- **对话扫码：** `cloud login` 返回本地二维码 PNG 的 `qrImagePath`、可展示的 `qrMarkdown`、有效期 `expiresAt` 与 `nextAction`。Agent 展示二维码，引导用户用米家 App 确认，再执行 `--complete`；已有授权可复用，失效仍需重新扫码。
+- **对话扫码：** `cloud login --wait` 发起长轮询后输出 `qrMarkdown` 和有效期，保持命令运行时用米家 App 扫码确认。两步模式先异步启动返回的 `nextCommand.argv`，再展示二维码。已有授权可直接复用。
 - **明确读取来源：** `device get` 默认 `--source auto`，可能返回缓存。测试变化和恢复验收使用 `--source device` 请求设备 RPC；`cache` 只读最后上报缓存。不是所有设备都支持直读，失败时不能降级缓存后宣称恢复成功。
 - **双向联调：** 中枢规则执行后从云端回读/观察设备；云端改变设备后从中枢日志/变量核对触发链。`watch` 默认设备直读、每 3 秒采样、60 秒截止，是有界轮询而非推送。
 - **写前与恢复：** CLI 可读属性写前固定从设备读取原值，未确认就阻止写入；测试后先停测试入口，再恢复原值并回读。动作、场景和语音记录仅供审计，不能当作可撤销备份；状态未知的写入不自动重发。
@@ -61,7 +65,7 @@ xgg cloud device get --did <DID> --properties light.on,light.brightness --source
 xgg cloud device watch --did <DID> --property light.on --source device
 ```
 
-云端 spec 校验访问权限、类型、范围和动作参数。API ACK、缓存、设备报告和中枢日志是不同证据，不能等同于肉眼确认物理效果。完整更新与验收边界见 [v3.2.2 发布说明](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.2.2/RELEASE_NOTES.md)；尚未提供上游 MCP 服务或批量物理写入等全部能力。
+云端 spec 校验访问权限、类型、范围和动作参数。API ACK、缓存、设备报告和中枢日志是不同证据，不能等同于肉眼确认物理效果。完整更新与验收边界见 [v3.2.3 发布说明](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/releases/tag/v3.2.3)；尚未提供上游 MCP 服务或批量物理写入等全部能力。
 
 ## 安装（CLI + Agent Skill）
 
@@ -120,9 +124,8 @@ GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaey
 ## 快速使用
 
 ```bash
-xgg cloud login
-# 如需新授权：展示 qrMarkdown，用户用米家 App 扫码确认后再执行：
-xgg cloud login --complete --wait-ms 30000
+xgg cloud login --wait
+# 若需新授权，保持等待命令运行，展示 qrMarkdown 并用米家 App 扫码。
 xgg cloud device list
 # 确定实际中枢 DID；不知道 IP 时不传 --base-url，也不要保留旧 XGG_BASE_URL。
 xgg cloud gateway login --did <GATEWAY_DID>
@@ -136,7 +139,7 @@ xgg rule list --pretty
 xgg variable list --pretty
 ```
 
-云端授权默认兼容 `~/.config/mijia-api/auth.json`，可以复用或刷新已有授权；待扫码尚未完成时继续 `--complete`，过期时用 `cloud login --restart`。二维码、登录链接和凭据必须保持私有。
+云端授权默认兼容 `~/.config/mijia-api/auth.json`，可以复用或刷新已有授权；等待结束为 `pending` 时立即执行返回的续接命令，过期后重新开始。二维码、登录链接和凭据必须保持私有。
 
 `cloud gateway login` 返回 `baseUrl`、`nextCommand.argv` 与 `nextAction`，不打印六位码。登录不会隐式选择默认网关，后续本地命令仍须传同一 `--base-url` / `--session-file`，或使用对应的 `XGG_BASE_URL` / `XGG_SESSION_FILE`。电脑仍须可达中枢局域网地址。
 

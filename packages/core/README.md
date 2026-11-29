@@ -16,7 +16,7 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.2.2 发布，保持 v3.2.0 的离线灯光公式 SDK。Agent Skill 自动同步属于配套 CLI 的安装管理能力，不会使 Core SDK 读写 Agent 目录。
+本包随 xgg v3.2.3 发布，修复云端扫码的浏览器跳转，并在规则图读取、导出和写回时保留扩展画布字段。v3.2.0 引入的离线灯光公式 SDK 持续可用。Agent Skill 自动同步属于配套 CLI 的安装管理能力，不会使 Core SDK 读写 Agent 目录。
 
 ## 包内容
 
