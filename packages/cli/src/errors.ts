@@ -378,7 +378,7 @@ function lookupCloudHint(code: string, reason?: unknown): string {
   switch (code) {
     case 'AUTH_REQUIRED':
     case 'AUTH_EXPIRED':
-      return 'Run `xgg cloud login`, display qrMarkdown or qrImagePath and ask the user to scan with the Mi Home app. Then run `xgg cloud login --complete`; pending means keep the same QR and continue waiting.';
+      return 'Run `xgg cloud login --wait` and display the QR from its waiting event for the user to scan with the Mi Home app while the command is running. For two-step `xgg cloud login`, start its nextCommand.argv before showing the QR. A pending result keeps the same QR.';
     case 'NETWORK':
       return 'Check Internet connectivity and --timeout. After a write timeout, query the device before retrying; the operation may already have executed.';
     case 'SCHEMA':

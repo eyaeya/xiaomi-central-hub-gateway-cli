@@ -6,38 +6,35 @@
 扫码开始、回调、刷新、域名限制、到期与等待，不把实际登录凭据保存到 fixtures。
 二维码依赖决策见 [ADR 0015](../adr/0015-agent-cloud-qr-login.md)。
 
-## 开始、展示、继续
+## 扫码等待与兼容入口
+
+支持读取命令实时输出时，运行 `xgg cloud login --wait`。已有有效授权时直接返回
+`authenticated:true`。需要扫码时，CLI 先发起小米的 `lp` 长轮询，再输出一行
+`status:"waiting"` 和 `qrMarkdown`、`qrImagePath`、`expiresAt`。展示图片并在同一命令
+仍运行时用米家 App 扫码和确认。同一 `--auth-file` 只运行一个等待命令。
+`--wait` 使用逐行 JSON，默认等待至二维码过期，最多 120 秒。它可与 `--restart`
+一起使用，不能与 `--complete` 或 `--pretty` 同用。认证成功另输出一行
+`authenticated:true`。缩短了 `--wait-ms` 且二维码仍有效时，最后一行是 `pending`，
+可立即用返回的 `nextCommand.argv` 继续同一码。
+
+只支持单条 JSON 的调用保持两步模式。
 
 ```bash
 xgg cloud login
-# Agent 在会话中展示返回的 qrMarkdown 或 qrImagePath，然后提示用米家 App 扫码并确认。
-xgg cloud login --complete --wait-ms 20000
+# 启动返回的继续命令，在它仍运行时展示二维码并扫码确认。
+xgg cloud login --complete --wait-ms 60000
 ```
 
-有效的现有授权直接返回 `authenticated:true`。需要扫码时返回：
+开始命令在需要扫码时返回 `status:"pending"`。`nextCommand.argv` 保留绝对认证文件路径
+以及指定的 timeout、等待时间和 pretty 选项，`nextAction` 是等价的 POSIX 命令。默认继续
+命令请求 60 秒。手动裸 `--complete` 仍默认 20 秒，允许 1–60000 毫秒。等待结束仍为
+`pending` 时立即继续，二维码与 PNG 路径保持一致。二维码到期报 `AUTH_REQUIRED`
+（`reason:"qr-expired"`），需要重新开始。网络和取消仍按原错误契约返回。
 
-- `authenticated:false,status:'pending'`：等待扫码，不是失败。
-- `qrImagePath`：由 `loginUrl` 在本机编码的 PNG 绝对路径。
-- `qrMarkdown`：可直接展示给用户的 Markdown 图片。
-- `qrUrl` / `loginUrl`：保留原有兼容字段，链接同样含短期登录上下文，不提交、不转发。
-- `expiresAt`：本次尝试的 ISO 到期时间，默认从获取二维码起两分钟。
-- `nextCommand.argv`：包含可执行文件名及参数的数组，可直接用于不经过 shell 的执行。
-- `nextAction`：等价的 POSIX shell 命令，路径正确引用；与 `instructions` 一起提供继续操作和扫码说明。
-- `reused`：本次是否复用了原来的 pending 二维码。
-
-JSON stdout 中只有一条 JSON，不夹杂 ASCII 二维码。`--pretty` 仅缩进 JSON。
-Agent 应先展示图片并说明“请在到期前用米家 App 扫码并确认”，再开始等待；不能
-把认证 URL 当成已经登录成功。调用使用独立认证文件时，后续 `--complete` 也须使用
-相同的认证文件。CLI 返回的 `nextCommand.argv` / `nextAction` 会保留当前自定义认证文件
-的绝对路径（包括环境变量选择）、非默认 HTTP/扫码等待时间与 pretty 设置，避免完成时
-误用默认账户。默认路径且无自定义选项时仍是 `xgg cloud login --complete`。
-Agent 可按当前安装方式替换 argv 中的 `xgg` 入口，其余参数保持原样。
-
-`--complete` 默认等待 20 秒，`--wait-ms` 接受 1–60000 毫秒，与普通 HTTP 的
-`--timeout` 独立。等待窗口结束但二维码仍有效时返回相同 pending 结果，并保留原图；
-Agent 可以再次调用 complete。实际网络失败仍报 NETWORK，取消信号仍报 cancelled，
-不会误报为正常等待。complete 发现二维码到期时清理 pending 和 PNG，报 `AUTH_REQUIRED`、
-`details.reason:'qr-expired'`，需要重新开始。
+开始后只展示二维码、未同时运行长轮询，可能在小米确认页触发 `70036`。浏览器入口
+`loginUrl` 和兼容字段 `qrUrl` 都含短期登录上下文，只在当前授权会话使用。机器首次
+请求仍使用 JSON 模式，转给浏览器的参数去除 `_json`，让无会话浏览器进入网页登录页。升级前生成的未过期链接仍复用原 ticket，
+需要更新该链接时可用 `--restart`。
 
 重复 `cloud login` 默认复用尚未到期的二维码，避免用户扫描旧图时 CLI 已换成新的 lp。
 `cloud login --restart` 显式替换 pending；若本地凭据 JSON/结构损坏，也允许清理坏文件

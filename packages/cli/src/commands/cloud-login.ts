@@ -21,6 +21,7 @@ interface CloudLoginOpts {
   timeout?: string;
   pretty?: boolean;
   complete?: boolean;
+  wait?: boolean;
   restart?: boolean;
   waitMs?: string;
 }
@@ -132,16 +133,20 @@ async function renderPending(
     qrImagePath: image,
     qrMarkdown: `![米家扫码登录](<${image.replaceAll('>', '%3E').replaceAll('<', '%3C')}>)`,
     instructions:
-      '请展示此二维码，并引导用户在到期前用米家 App 扫码、确认登录。等待期间继续运行 nextAction；pending 状态不需要重新生成二维码。',
+      '请先在后台运行 nextCommand.argv，再展示二维码并请用户用米家 App 扫码确认。若仍为 pending，立即继续等待同一码。',
   };
 }
 
 export function cloudLoginCommand(): Command {
   const command = new Command('login')
-    .description('Show a Mi Home QR image or complete pending authorization with bounded waiting')
+    .description('Start or complete Mi Home QR authorization')
     .option('--complete', 'wait for the existing QR authorization; return pending if still waiting')
+    .option('--wait', 'start polling, then emit a QR and its result as newline-delimited JSON')
     .option('--restart', 'replace pending QR authorization or recover a damaged credential file')
-    .option('--wait-ms <ms>', 'scan wait per --complete call, from 1 to 60000 ms', '20000');
+    .option(
+      '--wait-ms <ms>',
+      'poll timeout in milliseconds, up to 120 s with --wait or 60 s otherwise',
+    );
   command.action(
     wrap('cloud.login', async () => {
       const opts = command.optsWithGlobals<CloudLoginOpts>();
@@ -150,26 +155,51 @@ export function cloudLoginCommand(): Command {
           domain: 'cloud',
         });
       }
+      if (opts.wait && (opts.complete || opts.pretty)) {
+        throw new ConfigError('--wait cannot be used with --complete or --pretty', {
+          domain: 'cloud',
+        });
+      }
       const authFile = opts.authFile ?? (process.env.XGG_CLOUD_AUTH_FILE || undefined);
       const runtime = {
         ...(authFile !== undefined && { authFile }),
         timeoutMs: positiveMs(opts.timeout ?? '15000', '--timeout', 120_000),
       };
-      const waitMs = positiveMs(opts.waitMs ?? '20000', '--wait-ms', 60_000);
+      const defaultWaitMs = opts.wait ? 120_000 : opts.complete ? 20_000 : 60_000;
+      const waitMs =
+        opts.waitMs === undefined
+          ? defaultWaitMs
+          : positiveMs(opts.waitMs, '--wait-ms', opts.wait ? 120_000 : 60_000);
+      const qrOptions = { ...runtime, waitMs: Math.min(waitMs, 60_000), pretty: !!opts.pretty };
       try {
         if (opts.restart) await removeCloudLoginQr(authFile);
-        const result = opts.complete
+        let result = opts.complete
           ? await cloudLoginComplete({ ...runtime, waitMs })
           : await cloudLoginStart({ ...runtime, ...(opts.restart && { restart: true }) });
+        if (opts.wait && !result.authenticated) {
+          const { nextCommand, nextAction, ...qr } = await renderPending(result, qrOptions);
+          result = await cloudLoginComplete({
+            ...runtime,
+            waitMs,
+            onPolling: () => {
+              emit(
+                {
+                  ok: true,
+                  ...qr,
+                  status: 'waiting',
+                  instructions:
+                    '当前命令已开始长轮询。请展示二维码并用米家 App 扫码确认，保留当前命令等待结果。',
+                },
+                { pretty: false },
+              );
+            },
+          });
+        }
         if (result.authenticated) {
           await removeCloudLoginQr(authFile);
           emit({ ok: true, ...result }, { pretty: opts.pretty === true });
         } else {
-          const rendered = await renderPending(result, {
-            ...runtime,
-            waitMs,
-            pretty: opts.pretty === true,
-          });
+          const rendered = await renderPending(result, qrOptions);
           emit({ ok: true, ...rendered }, { pretty: opts.pretty === true });
         }
       } catch (error) {
