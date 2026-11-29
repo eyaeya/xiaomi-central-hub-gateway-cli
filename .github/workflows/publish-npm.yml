@@ -9,6 +9,10 @@ on:
         description: Exact release tag, for example v2.0.0
         required: true
         type: string
+      auth_check_only:
+        description: Verify npm OIDC authorization for an already published tag without uploading packages
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,7 +47,6 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 20.11.1
-          registry-url: https://registry.npmjs.org/
           package-manager-cache: false
 
       - name: Validate release tag and source manifests
@@ -333,32 +336,57 @@ jobs:
           echo "core_exists=$core_exists" >> "$GITHUB_OUTPUT"
           echo "cli_exists=$cli_exists" >> "$GITHUB_OUTPUT"
 
-      - name: Publish core
-        if: steps.registry.outputs.core_exists != 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Set up Node.js for npm Trusted Publishing
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.22.0
+          package-manager-cache: false
+
+      - name: Install the pinned npm publishing client
         shell: bash
         run: |
           set -euo pipefail
-          npm whoami >/dev/null
+          npm install --global npm@11.21.0 --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = '11.21.0'
+
+      - name: Verify npm Trusted Publishing without uploading packages
+        if: inputs.auth_check_only == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          for package in core cli; do
+            auth_log="$RUNNER_TEMP/xgg-npm-oidc-$package.log"
+            # npm does the real OIDC exchange before the dry-run exit. Force here
+            # only bypasses npm's existing-version check for the exact dry-run tarball.
+            if ! npm publish "./release-artifacts/eyaeya-xgg-$package-${PACKAGE_VERSION}.tgz" \
+                --dry-run --force --ignore-scripts --loglevel verbose > "$auth_log" 2>&1 || \
+                ! grep -Fq 'oidc Successfully retrieved and set token' "$auth_log"; then
+              echo "npm Trusted Publishing verification failed for @eyaeya/xgg-$package." >&2
+              exit 1
+            fi
+            echo "npm issued a publishing credential for @eyaeya/xgg-$package (dry run)."
+          done
+
+      - name: Publish core
+        if: inputs.auth_check_only != true && steps.registry.outputs.core_exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
           npm publish "./release-artifacts/eyaeya-xgg-core-${PACKAGE_VERSION}.tgz" \
             --access public --provenance
 
       - name: Confirm core is available
-        if: steps.registry.outputs.core_exists != 'true'
+        if: inputs.auth_check_only != true && steps.registry.outputs.core_exists != 'true'
         shell: bash
         run: |
           set -euo pipefail
           node "$RUNNER_TEMP/xgg-confirm-npm.mjs" "$PACKAGE_VERSION" core
 
       - name: Publish CLI
-        if: steps.registry.outputs.cli_exists != 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        if: inputs.auth_check_only != true && steps.registry.outputs.cli_exists != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          npm whoami >/dev/null
           npm publish "./release-artifacts/eyaeya-xgg-cli-${PACKAGE_VERSION}.tgz" \
             --access public --provenance
 

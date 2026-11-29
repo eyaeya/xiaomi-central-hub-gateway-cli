@@ -78,3 +78,23 @@ test('npm workflow embeds confirmation so older release tags can use the current
     );
   }
 });
+
+test('npm authorization checks cannot upload either package', async () => {
+  const workflow = await readFile(
+    join(repositoryRoot, '.github', 'workflows', 'publish-npm.yml'),
+    'utf8',
+  );
+  assert.match(workflow, /id-token: write/);
+  assert.doesNotMatch(workflow, /secrets\.NPM_TOKEN|npm whoami/);
+  assert.match(workflow, /--dry-run --force --ignore-scripts/);
+  for (const [step, name] of [
+    ['Publish core', 'core'],
+    ['Publish CLI', 'cli'],
+  ]) {
+    assert.ok(
+      workflow.includes(
+        `- name: ${step}\n        if: inputs.auth_check_only != true && steps.registry.outputs.${name}_exists != 'true'`,
+      ),
+    );
+  }
+});
