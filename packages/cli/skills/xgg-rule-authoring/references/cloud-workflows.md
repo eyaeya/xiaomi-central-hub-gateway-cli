@@ -16,8 +16,8 @@ pnpm --filter @xgg/cli dev cloud --help
 
 ## 登录：先云端扫码，再自主建立网关会话
 
-1. 用户能立即扫码时开始。执行器支持实时读取 stdout 时优先运行 `xgg cloud login --wait`，等待首条 `status:"waiting"` JSON。当前命令已发起小米长轮询，保持它运行等用户确认。同一认证文件只保留一个等待命令。收到 `authenticated:true` 时授权已经可用。默认凭据兼容 `~/.config/mijia-api/auth.json`，可用 `--auth-file` / `XGG_CLOUD_AUTH_FILE` 隔离账号。
-2. 执行器只能在退出后拿输出，或已安装的版本没有 `--wait` 时，用 `xgg cloud login`。若返回 `pending`，先异步启动 `nextCommand.argv` 再展示二维码。旧版本返回裸 `--complete` 时，可在该 argv 末尾附加 `--wait-ms 60000`，保留自定义认证文件路径。完成前轮询需要在线，扫码或浏览器确认前未连接可能触发 `70036`。
+1. 用户能立即扫码时开始。可先用 `xgg cloud login --help` 检查版本是否支持 `--wait`。版本支持且执行器能实时读取 stdout 时优先运行 `xgg cloud login --wait`，等待首条 `status:"waiting"` JSON。当前命令已发起小米长轮询，保持它运行等用户确认。同一认证文件只保留一个等待命令。收到 `authenticated:true` 时授权已经可用。默认凭据兼容 `~/.config/mijia-api/auth.json`，可用 `--auth-file` / `XGG_CLOUD_AUTH_FILE` 隔离账号。
+2. 执行器只能在退出后拿输出，或已安装的版本没有 `--wait` 时，用 `xgg cloud login`。若返回 `pending`，先异步启动 `nextCommand.argv` 再展示二维码。旧版本返回裸 `--complete` 时，可在该 argv 末尾附加 `--wait-ms 60000`，保留自定义认证文件路径。完成前轮询需要在线。确认页出现 `70036` 时，先保证等待命令在运行，再重新扫描未过期的同一码。3.2.2 的 `loginUrl` 在无会话浏览器可能返回 `70016` JSON，此时优先用米家 App，或使用已在小米账号网页登录的浏览器。
 3. 检查 `expiresAt` 后，直接展示 `qrMarkdown` 或用 `qrImagePath` 嵌入图片，提示用米家 App 扫码确认。`loginUrl` 只用作打不开图片时的备用入口，授权材料只在当前会话展示。若等待结束仍为 `pending`，立即用返回的 argv 续接同一个二维码。过期后等用户准备好再生成新码。优先用 argv 执行，避免用 eval 或按空格拆 shell 命令。只有明确换码或恢复损坏凭据才用 `--restart`；切换账号时才显式 logout。
 4. 已有明确网关地址和 session 配置时先运行对应 `xgg status --base-url <BASE_URL>`，live 会话直接复用。不知道承载设备、DID 或 IP 时，先读 [gateway-discovery.md](gateway-discovery.md)，按目标家庭清单与准确型号定位独立中枢、路由器、屏幕、音箱、智能存储中的候选；不能只按昵称、gateway 子串或单台 hub 的在线状态判断，不能因存储没有蓝牙/Mesh 网关就排除其中枢能力。五类候选选定 DID 后都直接使用 `xgg cloud gateway login --did <GATEWAY_DID>`，未知地址不传 `--base-url`，并排除无关 `XGG_BASE_URL` 覆盖，由同一命令发现 URL 并内存取码；每台设备的 RPC 支持仍须实际验证。候选仍不明确且用户也不知道设备时，继续指南中的 App 定位和人工兜底。
 
