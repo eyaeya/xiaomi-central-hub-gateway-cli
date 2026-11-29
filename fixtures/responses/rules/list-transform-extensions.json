@@ -1,0 +1,24 @@
+[
+  {
+    "id": "canonical-viewport",
+    "uiType": "test",
+    "enable": false,
+    "userData": {
+      "name": "Standard viewport",
+      "transform": { "x": 0, "y": 0, "scale": 1, "rotate": 0 },
+      "lastUpdateTime": 0,
+      "version": 0
+    }
+  },
+  {
+    "id": "extended-viewport",
+    "uiType": "test",
+    "enable": false,
+    "userData": {
+      "name": "Extended viewport",
+      "transform": { "x": -66.76630222443328, "y": 122.36060941016234, "scale": 1.1432235538915803, "rotate": 0, "ax": 1087, "ay": -47 },
+      "lastUpdateTime": 0,
+      "version": 0
+    }
+  }
+]

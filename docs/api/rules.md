@@ -1,4 +1,20 @@
-# Rule runtime log API
+# Rule graph and runtime log API
+
+## `/api/getGraphList` (read) and `/api/setGraph` (write)
+
+| | |
+|---|---|
+| Transport / auth | Gateway JSON-RPC over the authenticated daemon session |
+| List request and response | `{}` → `RuleSummary[]` |
+| Set request | `{ id, nodes, cfg }`, where `cfg` is a `RuleSummary` |
+| Schema | `packages/core/src/schemas/rule.ts` → `RuleListResponse` and `GraphSetRequest` |
+| Fixture | [List with viewport extensions](../../fixtures/responses/rules/list-transform-extensions.json), based on [issue #214](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/issues/214) |
+
+`userData.transform` contains four required numbers, `x`, `y`, `scale` and `rotate`.
+Some rules on the BE3600 Pro wired edition (`xiaomi.router.rp02`, firmware
+`3.5.0_0011`) also carry integer `ax` and `ay`. The CLI preserves these and
+other editor fields through graph reads, export, pre-write snapshots and
+graph-set payloads.
 
 ## `/api/getLog` (read; rule runtime evidence)
 
