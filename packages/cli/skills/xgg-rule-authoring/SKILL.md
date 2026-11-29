@@ -3,7 +3,7 @@ name: xgg-rule-authoring
 description: Use when an Agent controls Xiaomi Home devices through xgg cloud or authors and debugs Central Hub Geek Edition rules, including offline dynamic lighting formulas, Mi Home QR authorization, automatic gateway login, cloud/local verification, household habit learning, all 25 cards plus nop, event/state semantics, variables, logs, and backups.
 ---
 
-<!-- xgg-skill-content-build: sha256-d6506b90f00c10d9b19bcf407c2eda7704571c368a6ca3d734227569e806ec9d -->
+<!-- xgg-skill-content-build: sha256-53add432e70fe6c084f512b6dbd2e3d26ba96155d5eb8aaa96495a8721af06c5 -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 

@@ -30,6 +30,71 @@ const qr = {
 };
 
 describe('cloud account auth', () => {
+  it.each(['', '?'])(
+    'cleans machine JSON mode from the browser handoff qs (%s)',
+    async (prefix) => {
+      const { store } = memoryStore();
+      const location = new URL('https://account.xiaomi.com/pass/login');
+      location.searchParams.set('_json', 'true');
+      location.searchParams.set('_sign', 'synthetic');
+      location.searchParams.set('qs', `${prefix}sid=mijia&_json=true&callback=fixture%2Flogin`);
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(reply({ code: 70016, location: location.toString() }))
+        .mockResolvedValueOnce(reply(qr));
+      await cloudLoginStart({ authFile: '/auth', store, fetch: fetcher });
+      const [initial, handoff] = fetcher.mock.calls.map(([url]) => new URL(String(url)));
+      expect(initial?.searchParams.get('_json')).toBe('true');
+      expect(handoff?.searchParams.has('_json')).toBe(false);
+      expect(handoff?.searchParams.get('_sign')).toBe('synthetic');
+      expect(handoff?.searchParams.get('qs')).toBe(`${prefix}sid=mijia&callback=fixture%2Flogin`);
+    },
+  );
+
+  it('dispatches the poll before notifying the QR presenter', async () => {
+    const { files, store } = memoryStore();
+    files.set('/auth.pending', {
+      version: 1,
+      expiresAt: 121_000,
+      credentials: { ua: 'test' },
+      login: qr,
+    });
+    let respond: (response: Response) => void = () => {};
+    const fetcher = vi.fn<typeof fetch>().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          respond = resolve;
+        }),
+    );
+    const onPolling = vi.fn(() => {
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(fetcher.mock.calls[0]?.[0]).toBe(qr.lp);
+      respond(
+        reply({
+          code: 0,
+          location: 'https://sts.api.io.mi.com/sts',
+          ssecurity: 'AAECAwQFBgcICQoLDA0ODw==',
+          cUserId: 'synthetic-user',
+        }),
+      );
+    });
+    fetcher.mockResolvedValueOnce(
+      new Response('ok', { headers: { 'set-cookie': 'serviceToken=synthetic; Path=/; Secure' } }),
+    );
+    await expect(
+      cloudLoginComplete({
+        authFile: '/auth',
+        store,
+        fetch: fetcher,
+        now: () => 1000,
+        waitMs: 120_000,
+        onPolling,
+      }),
+    ).resolves.toEqual({ authenticated: true });
+    expect(onPolling).toHaveBeenCalledOnce();
+    expect(files.has('/auth.pending')).toBe(false);
+  });
+
   it('starts and completes QR authorization without returning credentials', async () => {
     const { files, store } = memoryStore();
     const fetcher = vi
@@ -273,13 +338,13 @@ describe('cloud account auth', () => {
     expect(files.has('/auth.pending')).toBe(false);
   });
 
-  it.each([0, -1, 1.5, 60001])(
+  it.each([0, -1, 1.5, 120_001])(
     'rejects invalid bounded wait %s before network access',
     async (waitMs) => {
       const { store } = memoryStore();
       const fetcher = vi.fn<typeof fetch>();
       await expect(cloudLoginComplete({ store, fetch: fetcher, waitMs })).rejects.toThrow(
-        'between 1 and 60000',
+        'between 1 and 120,000',
       );
       expect(fetcher).not.toHaveBeenCalled();
     },

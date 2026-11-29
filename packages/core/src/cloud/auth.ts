@@ -36,6 +36,8 @@ export interface CloudLoginStartOptions extends CloudRuntimeOptions {
 export interface CloudLoginCompleteOptions extends CloudRuntimeOptions {
   /** A bounded polling window, independent of the normal HTTP timeout. */
   waitMs?: number;
+  /** Called after dispatching the long poll so a UI can present the QR. */
+  onPolling?: () => void;
 }
 
 export interface CloudLoginPending {
@@ -475,6 +477,18 @@ export async function cloudLoginStart(
   if (!service.location)
     throw new SchemaError('Cloud account omitted QR login parameters', { domain: 'cloud' });
   const query = checkedAccountUrl(service.location).searchParams;
+  // The browser handoff can use these arguments to redirect to serviceLogin.
+  // Keep JSON mode on our first machine request, not on that redirect.
+  query.delete('_json');
+  const qs = query.get('qs');
+  if (qs) {
+    const nested = new URLSearchParams(qs);
+    if (nested.has('_json')) {
+      nested.delete('_json');
+      const cleaned = nested.toString();
+      query.set('qs', cleaned && qs.startsWith('?') ? `?${cleaned}` : cleaned);
+    }
+  }
   for (const [key, value] of Object.entries({
     theme: '',
     bizDeviceType: '',
@@ -510,8 +524,8 @@ export async function cloudLoginComplete(
 ): Promise<CloudLoginResult> {
   const runtime = cloudRuntime(options);
   const waitMs = options.waitMs ?? 20_000;
-  if (!Number.isInteger(waitMs) || waitMs <= 0 || waitMs > 60_000) {
-    throw new ConfigError('Cloud login wait must be between 1 and 60000 milliseconds', {
+  if (!Number.isInteger(waitMs) || waitMs <= 0 || waitMs > 120_000) {
+    throw new ConfigError('Cloud login wait must be between 1 and 120,000 milliseconds', {
       domain: 'cloud',
     });
   }
@@ -529,10 +543,13 @@ export async function cloudLoginComplete(
   }
   let login: z.infer<typeof accountSchema>;
   try {
-    login = await accountJson(pending.login.lp, pending.credentials, '', {
-      ...options,
-      timeoutMs: Math.min(waitMs, remaining),
-    });
+    [login] = await Promise.all([
+      accountJson(pending.login.lp, pending.credentials, '', {
+        ...options,
+        timeoutMs: Math.min(waitMs, remaining),
+      }),
+      Promise.resolve().then(options.onPolling),
+    ]);
   } catch (error) {
     if (!(error instanceof NetworkError) || error.details?.reason !== 'timeout') throw error;
     if (pending.expiresAt <= runtime.now()) {

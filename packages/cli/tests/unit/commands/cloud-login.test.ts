@@ -66,7 +66,8 @@ describe('Agent cloud QR login', () => {
     const output = JSON.parse(stdout);
     expect(output).toMatchObject({
       ...pending,
-      nextAction: "xgg cloud --auth-file '/virtual/account A/auth.json' login --complete",
+      nextAction:
+        "xgg cloud --auth-file '/virtual/account A/auth.json' login --complete --wait-ms 60000",
       nextCommand: {
         argv: [
           'xgg',
@@ -75,6 +76,8 @@ describe('Agent cloud QR login', () => {
           '/virtual/account A/auth.json',
           'login',
           '--complete',
+          '--wait-ms',
+          '60000',
         ],
       },
       ok: true,
@@ -83,7 +86,7 @@ describe('Agent cloud QR login', () => {
       /^\/virtual\/account A\/auth\.json\.qr\/login-[a-f0-9]{24}\.png$/,
     );
     expect(output.qrMarkdown).toBe(`![米家扫码登录](<${output.qrImagePath}>)`);
-    expect(output.instructions).toContain('米家 App');
+    expect(output.instructions).toContain('先在后台运行 nextCommand.argv');
     expect(encode).toHaveBeenCalledWith(pending.loginUrl, expect.objectContaining({ type: 'png' }));
     expect(mkdir).toHaveBeenCalledWith('/virtual/account A/auth.json.qr', {
       recursive: true,
@@ -144,14 +147,16 @@ describe('Agent cloud QR login', () => {
       '/virtual/another-auth',
       'login',
       '--complete',
+      '--wait-ms',
+      '60000',
     ]);
   });
 
-  it('keeps the default completion command simple', async () => {
+  it('requests maximum bounded continuation for a two-step start', async () => {
     await run(['login']);
     expect(JSON.parse(stdout)).toMatchObject({
-      nextAction: 'xgg cloud login --complete',
-      nextCommand: { argv: ['xgg', 'cloud', 'login', '--complete'] },
+      nextAction: 'xgg cloud login --complete --wait-ms 60000',
+      nextCommand: { argv: ['xgg', 'cloud', 'login', '--complete', '--wait-ms', '60000'] },
     });
   });
 
@@ -236,7 +241,9 @@ describe('Agent cloud QR login', () => {
     const authFile = '/virtual/auth\n';
     await run(['--auth-file', authFile, 'login']);
     const output = JSON.parse(stdout);
-    expect(output.nextAction).toBe("xgg cloud --auth-file '/virtual/auth\n' login --complete");
+    expect(output.nextAction).toBe(
+      "xgg cloud --auth-file '/virtual/auth\n' login --complete --wait-ms 60000",
+    );
     expect(output.nextCommand.argv[3]).toBe(authFile);
   });
 
@@ -266,10 +273,61 @@ describe('Agent cloud QR login', () => {
     await expect(removeCloudLoginQr('/virtual/auth')).resolves.toBeUndefined();
   });
 
+  it('streams the QR only after polling starts, then reports success on a second line', async () => {
+    mocks.complete.mockImplementationOnce(async ({ onPolling }) => {
+      expect(stdout).toBe('');
+      expect(rename).toHaveBeenCalledOnce();
+      onPolling();
+      expect(JSON.parse(stdout)).toMatchObject({ status: 'waiting', authenticated: false });
+      expect(JSON.parse(stdout).nextCommand).toBeUndefined();
+      return { authenticated: true };
+    });
+    await run(['--auth-file', '/virtual/auth', 'login', '--wait']);
+    expect(mocks.complete).toHaveBeenCalledWith({
+      authFile: '/virtual/auth',
+      timeoutMs: 15000,
+      waitMs: 120_000,
+      onPolling: expect.any(Function),
+    });
+    const lines = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toEqual({ ok: true, authenticated: true });
+  });
+
+  it('keeps the same QR and offers continuation when an explicit wait ends early', async () => {
+    mocks.complete.mockImplementationOnce(async ({ onPolling }) => {
+      onPolling();
+      return { ...pending, reused: true };
+    });
+    await run(['login', '--wait', '--wait-ms', '5000']);
+    const [waiting, result] = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(result).toMatchObject({
+      status: 'pending',
+      qrImagePath: waiting.qrImagePath,
+      nextCommand: { argv: ['xgg', 'cloud', 'login', '--complete', '--wait-ms', '5000'] },
+    });
+  });
+
+  it('returns one authenticated result when an existing authorization can be reused', async () => {
+    mocks.start.mockResolvedValueOnce({ authenticated: true });
+    await run(['login', '--wait']);
+    expect(JSON.parse(stdout)).toEqual({ ok: true, authenticated: true });
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['login', '--complete', '--restart'],
     ['login', '--complete', '--wait-ms', '0'],
     ['login', '--complete', '--wait-ms', '60001'],
+    ['login', '--wait', '--complete'],
+    ['--pretty', 'login', '--wait'],
+    ['login', '--wait', '--wait-ms', String(120_001)],
   ])('rejects conflicting flags or invalid waits before authentication: %j', async (...args) => {
     await expect(run(args)).rejects.toThrow();
     expect(mocks.start).not.toHaveBeenCalled();
