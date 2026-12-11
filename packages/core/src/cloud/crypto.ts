@@ -84,9 +84,32 @@ export function encodeCloudRequest(
   });
 }
 
-export function decodeCloudResponse(text: string, security: string, nonce: string): unknown {
+// JSON numbers lose the low bits of Xiaomi's 64-bit scene identifiers. Rewrite
+// only exact integer tokens under explicitly selected object keys. Matching
+// complete JSON strings keeps quoted payloads and decimal numbers untouched.
+function parseCloudJson(text: string, exactIntegers: ReadonlySet<string> | undefined): unknown {
+  const json = exactIntegers?.size
+    ? text.replace(
+        /("(?:[^"\\]|\\[\s\S])*")(?:(\s*:\s*)(-?(?:0|[1-9]\d*))(?=\s*[,}]))?/g,
+        (token, key: string, separator: string | undefined, digits: string | undefined) =>
+          digits !== undefined &&
+          !Number.isSafeInteger(Number(digits)) &&
+          exactIntegers.has(JSON.parse(key))
+            ? `${key}${separator}"${digits}"`
+            : token,
+      )
+    : text;
+  return JSON.parse(json) as unknown;
+}
+
+export function decodeCloudResponse(
+  text: string,
+  security: string,
+  nonce: string,
+  exactIntegers?: ReadonlySet<string>,
+): unknown {
   try {
-    return JSON.parse(text) as unknown;
+    return parseCloudJson(text, exactIntegers);
   } catch {
     const bytes = cloudRc4(
       Buffer.from(cloudSignedNonce(security, nonce), 'base64'),
@@ -96,6 +119,6 @@ export function decodeCloudResponse(text: string, security: string, nonce: strin
       bytes[0] === 0x1f && bytes[1] === 0x8b
         ? gunzipSync(bytes, { maxOutputLength: 8 * 1024 * 1024 })
         : bytes;
-    return JSON.parse(decoded.toString('utf8')) as unknown;
+    return parseCloudJson(decoded.toString('utf8'), exactIntegers);
   }
 }

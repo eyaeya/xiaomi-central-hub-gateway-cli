@@ -48,6 +48,21 @@ async function assertServerResponds(path) {
   }
 }
 
+test('closing a connecting IPC client cancels unsubmitted writes', async (t) => {
+  let received = 0;
+  const path = await startServer(t, 'cancel-connect', async () => {
+    received++;
+    return null;
+  });
+  const client = createIpcClient({ path });
+  const first = client.request('fixture-write', {}, { kind: 'write' });
+  const second = client.request('fixture-write', {}, { kind: 'write' });
+  client.close();
+  await Promise.all([assert.rejects(first, NetworkError), assert.rejects(second, NetworkError)]);
+  await client.waitForClose();
+  assert.equal(received, 0);
+});
+
 test('IPC server survives a client disconnect before the delayed response', async (t) => {
   const handlerStarted = deferred();
   const releaseHandler = deferred();

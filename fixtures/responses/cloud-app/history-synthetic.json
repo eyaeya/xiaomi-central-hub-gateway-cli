@@ -1,0 +1,41 @@
+{
+  "history": [
+    {
+      "actionType": "demo",
+      "engineVersion": 2,
+      "from": "demo",
+      "homeId": 1,
+      "msg": [
+        {
+          "error": 0,
+          "target": "device-demo",
+          "methodDesc": "设置属性",
+          "note": "SYNTHETIC_PRIVATE"
+        }
+      ],
+      "name": "示例定时",
+      "sceneType": 2,
+      "status": "success",
+      "time": 100,
+      "userSceneId": 2
+    },
+    {
+      "actionType": "demo",
+      "engineVersion": 2,
+      "from": "event",
+      "homeId": 1,
+      "msg": [
+        {
+          "error": 0,
+          "target": "device-demo",
+          "methodDesc": "设置属性",
+          "note": "SYNTHETIC_PRIVATE"
+        }
+      ],
+      "name": "示例定时",
+      "sceneType": 2,
+      "time": 101,
+      "userSceneId": 2
+    }
+  ]
+}

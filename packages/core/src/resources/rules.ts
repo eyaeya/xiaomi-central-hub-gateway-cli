@@ -42,6 +42,7 @@ import {
 import { NodeUnion, NopContents, type NopDeltaOperation } from '../schemas/nodes/index.js';
 import { nodeSchemaForType } from '../schemas/nodes/registry.js';
 import {
+  DailyPropertyTemplateInput,
   GraphSetRequest,
   type Node,
   RuleGetResponse,
@@ -3268,6 +3269,7 @@ function synthesizeNodeFromShortcut(
     model?: string;
   },
   spec: DeviceSpec,
+  literalValue?: number | string | boolean,
 ): Record<string, unknown> {
   // F64b: pulled out of the device closure so the spec-resolver error
   // formatter (formatSiidCandidates) can annotate candidate siids with
@@ -3492,7 +3494,9 @@ function synthesizeNodeFromShortcut(
     }
 
     if (shortcut.deviceProperty) {
-      if (shortcut.value === undefined) {
+      // JSON templates pass a typed literal, while node add keeps its text flag grammar.
+      const textValue = shortcut.value ?? '';
+      if (shortcut.value === undefined && literalValue === undefined) {
         throw new ConfigError(
           'deviceOutput property-write shortcut requires --value (the value to write)',
         );
@@ -3508,14 +3512,27 @@ function synthesizeNodeFromShortcut(
         property,
         `property "${shortcut.deviceProperty}" on ${spec.type}`,
       );
+      if (literalValue !== undefined) {
+        const expected =
+          property.format === 'bool'
+            ? 'boolean'
+            : property.format === 'string'
+              ? 'string'
+              : 'number';
+        const context = `property "${shortcut.deviceProperty}" (piid=${property.iid})`;
+        const received = typeof literalValue;
+        if (received !== expected)
+          throw new ConfigError(`${context} requires a JSON ${expected} literal`);
+        coerceDeviceOutputLiteral(literalValue, property, context);
+      }
       // A single leading dollar keeps the established variable-reference
       // grammar. Doubling it escapes exactly one dollar so string literals
       // such as "$hello" and "$global.foo" can round-trip without being
       // rejected or silently reinterpreted as variables.
-      const escapedLiteral = shortcut.value.startsWith('$$') ? shortcut.value.slice(1) : null;
+      const escapedLiteral = textValue.startsWith('$$') ? textValue.slice(1) : null;
       const varRef =
-        escapedLiteral === null && shortcut.value.startsWith('$')
-          ? parseVariableReference(shortcut.value, miotActionVariableDtype(property.format))
+        literalValue === undefined && escapedLiteral === null && textValue.startsWith('$')
+          ? parseVariableReference(textValue, miotActionVariableDtype(property.format))
           : null;
       if (varRef !== null) {
         assertCanonicalDeviceOutputVariableTarget(
@@ -3524,13 +3541,14 @@ function synthesizeNodeFromShortcut(
         );
       }
       const coerced =
-        varRef === null
+        literalValue ??
+        (varRef === null
           ? coerceDeviceOutputLiteral(
-              escapedLiteral ?? shortcut.value,
+              escapedLiteral ?? textValue,
               property,
               `property "${shortcut.deviceProperty}" (piid=${property.iid})`,
             )
-          : null;
+          : null);
       return {
         id,
         type: 'deviceOutput',
@@ -5218,4 +5236,89 @@ export async function relayoutGraph(
   return withResourceMutationWorkflow(deps, 'rule.layout', () =>
     relayoutGraphWithinWorkflow(ruleId, deps, opts),
   );
+}
+
+/** Compile a closed daily timer and property outputs with the existing shortcut synthesizers. */
+export async function prepareDailyPropertyRule(
+  raw: unknown,
+  deps: ResourceDeps,
+): Promise<GraphSetRequest> {
+  const parsed = DailyPropertyTemplateInput.safeParse(raw);
+  if (!parsed.success)
+    throw new ConfigError('Invalid daily property template body', {
+      fields: parsed.error.issues.map((issue) => issue.path.join('.')),
+    });
+  const input = parsed.data;
+  const alarms = synthesizeNonDeviceShortcut({
+    type: 'alarmClock',
+    id: 'dailyAlarm',
+    at: input.at,
+    pos: { x: 0, y: 0, width: 240, height: 140 },
+  });
+  const specs = new Map<string, DeviceSpec>();
+  const getSpec = async (urn: string) => {
+    const cached = specs.get(urn);
+    if (cached) return cached;
+    const spec = await getDeviceSpec(urn, {
+      ...(deps.timeoutMs !== undefined && { timeoutMs: deps.timeoutMs }),
+    });
+    specs.set(urn, spec);
+    return spec;
+  };
+  const inventory = await listDevices(deps);
+  const targets = new Set<string>();
+  const outputs: Record<string, unknown>[] = [];
+  for (const [index, action] of input.actions.entries()) {
+    const device = Object.hasOwn(inventory, action.did) ? inventory[action.did] : undefined;
+    if (!device)
+      throw new ConfigError('Daily template target is absent from the gateway inventory');
+    if (!device.specV2Access && !device.specV3Access)
+      throw new ConfigError('Template output has no supported device route');
+    const spec = await getSpec(device.urn);
+    const node = synthesizeNodeFromShortcut(
+      {
+        type: 'deviceOutput',
+        id: `write${index + 1}`,
+        deviceDid: action.did,
+        deviceProperty: action.property,
+        ...(action.siid !== undefined && { deviceSiid: action.siid }),
+        pos: { x: 340, y: index * 200, width: 240, height: 140 },
+      },
+      { ...device, did: action.did },
+      spec,
+      action.value,
+    );
+    const props = node.props as { siid: number; piid: number };
+    const target = JSON.stringify([action.did, props.siid, props.piid]);
+    if (targets.has(target))
+      throw new ConfigError('Daily property template repeats a device property');
+    targets.add(target);
+    outputs.push(node);
+  }
+  const graph = parseOrThrow(
+    GraphSetRequest,
+    {
+      id: input.id,
+      cfg: {
+        id: input.id,
+        uiType: 'rule',
+        enable: false,
+        userData: {
+          name: input.name,
+          transform: { x: 0, y: 0, scale: 1, rotate: 0 },
+          version: 0,
+          lastUpdateTime: 0,
+        },
+      },
+      nodes: [
+        { ...alarms, outputs: { output: outputs.map((node) => `${node.id}.trigger`) } },
+        ...outputs,
+      ],
+    },
+    'Daily property graph',
+  );
+  const errors = lintGraph({ graph, strict: true }).filter((issue) => issue.severity === 'error');
+  if (errors.length) throw new ConfigError('Daily property graph failed strict lint', { errors });
+  await validateGraphOrThrow({ graph, getDeviceSpec: getSpec });
+  return graph;
 }

@@ -1,0 +1,57 @@
+{
+  "scene_info_list": [
+    {
+      "scene_id": 1,
+      "home_id": 1,
+      "name": "示例手动场景",
+      "enable": true,
+      "scene_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "set_properties",
+              "value": [
+                {
+                  "did": "device-demo",
+                  "siid": 2,
+                  "piid": 1,
+                  "value": true
+                }
+              ],
+              "authToken": "SYNTHETIC_SECRET"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene_id": 2,
+      "home_id": 1,
+      "name": "示例定时",
+      "enable": 0,
+      "scene_trigger": "{\"express\":1,\"triggers\":[{\"src\":\"timer\",\"key\":\"timer.crontab\",\"value_json\":\"0 0 22 * * * *\"}]}",
+      "scene_condition": {
+        "express": 0,
+        "conditions": []
+      },
+      "scene_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "type": 2,
+            "payload_json": {
+              "scene_id": "1",
+              "delay_time": 0
+            }
+          }
+        ]
+      },
+      "timewindow": {
+        "time_zone": "Asia/Shanghai"
+      }
+    }
+  ]
+}

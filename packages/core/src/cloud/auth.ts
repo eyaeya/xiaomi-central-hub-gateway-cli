@@ -250,9 +250,27 @@ export async function safeCloudFetch(
 
 export async function safeCloudText(response: Response): Promise<string> {
   try {
-    const text = await response.text();
-    if (text.length > 8 * 1024 * 1024) throw new Error('oversize');
-    return text;
+    const reader = response.body?.getReader();
+    if (!reader) return '';
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    let bytes = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > 8 * 1024 * 1024) {
+          void reader.cancel().catch(() => {});
+          throw new Error('oversize');
+        }
+        chunks.push(decoder.decode(value, { stream: true }));
+      }
+      chunks.push(decoder.decode());
+      return chunks.join('');
+    } finally {
+      reader.releaseLock();
+    }
   } catch {
     // fetch can resolve headers before a long-poll response body arrives. Preserve
     // timeout/cancellation identity for that phase too, without exposing its cause.

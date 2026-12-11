@@ -99,10 +99,18 @@ test('watchpoint filtering preserves reset frames, absolute ordering, and naviga
   assert.equal(findNextRuleTraceWatchpoint(result.frames, 3, ['node:sink']), undefined);
 });
 
-test('trace input parser rejects field-count drift instead of hiding it from completeness', () => {
-  assert.equal(parseLogLine('3|1000|i|rule-1|sink|success|unexpected'), null);
-  assert.equal(parseLogLine('3|1000|e|rule-1|sink|-1|message|unexpected'), null);
-  assert.equal(parseLogLine('3|1000|l|rule-1|source.output|sink.trigger|null|unexpected'), null);
+test('trace input parser keeps final text fields and still rejects incomplete or malformed rows', () => {
+  assert.equal(parseLogLine('3|1000|i|rule-1|sink|success|detail')?.info, 'success|detail');
+  assert.equal(
+    parseLogLine('3|1000|e|rule-1|sink|-1|message|detail')?.errorMessage,
+    'message|detail',
+  );
+  assert.equal(
+    parseLogLine('3|1000|l|rule-1|source.output|sink.trigger|"a|b"')?.linkValue,
+    '"a|b"',
+  );
+  assert.equal(parseLogLine('3|1000|i|rule-1|sink'), null);
+  assert.equal(parseLogLine('3|1000|l|rule-1|source.output|sink.trigger'), null);
   assert.equal(parseLogLine('3|1000|r|rule-1|{"enable":true}|unexpected'), null);
   assert.equal(parseLogLine('3|1000|l|rule-1|source|sink.trigger|null'), null);
   assert.equal(parseLogLine('3|1000|e|rule-1|sink|not-a-number|message'), null);

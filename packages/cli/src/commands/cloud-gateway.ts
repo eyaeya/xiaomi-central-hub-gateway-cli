@@ -6,6 +6,7 @@ import { wrap } from '../action-wrap.js';
 import { resolveAgentBinary } from '../agent-binary.js';
 import { emit } from '../output.js';
 import { renderNextCommand } from './_next-command.js';
+import { attachGatewayDiscover } from './automation.js';
 
 export function cloudGatewayCommand(): Command {
   const gateway = new Command('gateway').description(
@@ -63,5 +64,6 @@ Examples:
     }),
   );
   gateway.addCommand(command);
+  attachGatewayDiscover(gateway);
   return gateway;
 }

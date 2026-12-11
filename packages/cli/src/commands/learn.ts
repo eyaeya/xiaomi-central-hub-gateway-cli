@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { wrap } from '../action-wrap.js';
 import { parsePositiveTimerMs } from '../local-input.js';
 import { emit } from '../output.js';
+import { attachLearnApp } from './learn-app.js';
 import { collectHabitLearningPlannerInputs } from './learn-inputs.js';
 import { attachHabitLearningLifecycle } from './learn-lifecycle.js';
 
@@ -80,5 +81,6 @@ export function learnCommand(): Command {
     );
 
   attachHabitLearningLifecycle(cmd);
+  attachLearnApp(cmd);
   return cmd;
 }

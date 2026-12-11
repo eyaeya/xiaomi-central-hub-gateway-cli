@@ -1,4 +1,14 @@
-# xgg v3.2.3 · 修复米家扫码与规则列表
+# xgg v3.3.0 · 米家 App 自动化与极客版联动
+
+- **App 自动化。** 新增列表、详情、手动场景引用展开、执行日志、卡片查询、预览创建和启停。创建默认停用，确认前重新核对卡片和手动场景定义，提交后读回配置。
+- **独立 App 画像。** 无中枢时可读取 App 执行历史并按已确认设备范围保存。日志按设备批次续采，超出安全整数范围的历史场景 ID 作为待核对候选。
+- **极客版联动。** 新增 App / 极客版目标推荐、跨侧排障及双向虚拟事件规划。在一台在线 Wi-Fi 路由器中枢实测两个方向，并用错误信号和停用接收规则进行了对照。
+- **设备和网关。** 新增米家设备改名、每日属性模板与只读局域网发现。在真机验证了同名改名短路、每日模板停用保存和无米家凭据的网页发现。改名写入与读回另有模拟覆盖。
+- **原有能力。** 修复 IPC 连接取消后仍可能发出请求、带竖线的规则日志丢失、手动场景引用变更后旧计划仍可应用。升级 Zod 与 ws，CLI、Core 和完整 Agent Skill 同步。
+
+安装或升级后运行 `xgg --version`。已有受管理 Skill 随 CLI 自动同步，收到更新提示后重新读取 Skill。具体命令见 [App 自动化指南](skills/xgg-rule-authoring/references/app-automation.md)。
+
+## v3.2.3 历史 · 修复米家扫码与规则列表
 
 - **扫码确认。** `xgg cloud login --wait` 发起小米长轮询后才输出二维码。兼容两步模式，默认续接命令等待 60 秒，先启动续接再扫码。修复无小米会话的浏览器显示 `70016` JSON、无法进入登录页的问题。[#216](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/issues/216) · [#218](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/pull/218)
 - **规则图。** `userData.transform` 中的四个基础数值字段仍会校验。`ax`、`ay` 等扩展字段会保留，避免一条规则使整个列表、导出或写前快照失败。[#214](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/issues/214) · [#217](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/pull/217)
@@ -208,10 +218,10 @@ v2.2.0 轮次的已有授权复用和**从新扫码到中枢的完整链路**均
 按 [README 安装流程](README.md#安装人类与-ai-agent) 安装 CLI，并用对应版本的 Git tag 安装完整 Skill，包含 `references/`。已有安装也要同步更新 Skill，不能只替换二进制。
 
 ```bash
-npm install -g @eyaeya/xgg-cli@3.2.3
+npm install -g @eyaeya/xgg-cli@3.3.0
 xgg --version
 xgg cloud --help
-npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.2.3 --global --all
+npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.3.0 --global --all
 ```
 
 Agent 仍须执行 README 的全局 Skill 发现验证，确认实际调用者能够加载该 Skill。源码开发则运行 `pnpm install`、`pnpm build`，通过 `node packages/cli/dist/cli.js` 调用当前 checkout，并用 `skills add .` 安装同一份指南。

@@ -65,6 +65,10 @@ env -u XGG_BASE_URL xgg cloud gateway login --did <GATEWAY_DID>
 
 成功后执行返回的 `nextCommand.argv`（其余参数原样保留，首项可按实际 CLI 入口替换）。后续 status/rule/variable/logs 都沿用返回 `baseUrl` 和相同 session-file，或在当前执行环境显式设置 `XGG_BASE_URL` / `XGG_SESSION_FILE`。云端账号文件 auth-file 与网关 session-file 分开；登录不会给其他命令隐式选择默认网关。
 
+## 云端地址不可用时，从已知直连网段发现
+
+用户已明确网段时，可运行 `xgg cloud gateway discover --lan-cidr <CIDR>`，默认核对 80、8086 端口，或用 `--port <PORT...>` 指定。仅传网段的探查无需米家授权。发现结果里的 `verified` 只证明返回极客版网页，选择对应设备后再按登录流程建立会话。
+
 ## 云端找不到时的人工兜底
 
 先按具体失败分流：云端授权失效（exit 3 且 `error.details.domain=cloud`）走扫码；账号/共享权限不足先核对当前账号、家庭归属及设备权限，不能当作型号不支持，也不能反复扫码或换 DID 碰运气。明确报告发现/取码 RPC 不支持时才进入该分支；超时或一般 RPC 错误本身不能证明不支持。地址和码已取得但 LAN 不可达时先排查网络，不能宣称本地会话已建立。用户选择手动，或云端权限暂无法解决但能从 App 取得本地登录信息时，也可使用下述路径。

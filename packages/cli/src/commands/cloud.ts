@@ -10,6 +10,7 @@ import { Command } from 'commander';
 import { wrap } from '../action-wrap.js';
 import { emit } from '../output.js';
 import { assertAgentModeOrSnapshotsDir } from './_mutation-guard.js';
+import { attachCloudApp } from './cloud-app.js';
 import { cloudGatewayCommand } from './cloud-gateway.js';
 import { cloudLoginCommand, removeCloudLoginQr } from './cloud-login.js';
 import {
@@ -262,6 +263,7 @@ physical execution. Cloud action snapshots are audit records, not rollback backu
       }),
     );
   const scene = cloud.command('scene').description('Cloud scenes');
+  attachCloudApp(cloud, scene, device);
   scene
     .command('list')
     .option('--home-id <id>', 'filter by home ID')

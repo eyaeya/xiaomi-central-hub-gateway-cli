@@ -1,0 +1,17 @@
+{
+  "manual_scene_info_list": [
+    {
+      "scene_id": 1,
+      "name": "示例手动场景",
+      "enable": true
+    }
+  ],
+  "auto_scene_info_list": [
+    {
+      "scene_id": 2,
+      "name": "示例定时",
+      "enable": false
+    }
+  ],
+  "voice_scene_info_list": []
+}

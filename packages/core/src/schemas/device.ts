@@ -32,6 +32,6 @@ export function isGhostDevice(device: DeviceEligibilityFields): boolean {
 }
 
 export const DeviceListResponse = z.object({
-  devList: z.record(Device),
+  devList: z.record(z.string(), Device),
 });
 export type DeviceListResponse = z.infer<typeof DeviceListResponse>;

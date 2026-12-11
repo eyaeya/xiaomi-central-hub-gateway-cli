@@ -25,6 +25,15 @@ Fixture 保留真实响应结构，地址和验证码已替换；全零验证码
 
 这是显式 bootstrap：不会在任意控制命令失败后自动重发写入。米家授权有效或可刷新时，无需用户手抄码；米家账号授权本身失效仍需重新扫码。本地网关仍须网络可达，云端授权并不使局域网 WebSocket 获得远程访问能力。
 
+## 只读发现
+
+```bash
+xgg cloud gateway discover --home-id <HOME_ID>
+xgg cloud gateway discover --lan-cidr <DIRECT_PRIVATE_IPV4_CIDR> --port <MANAGEMENT_PORT>
+```
+
+仅提供 `--lan-cidr` 时直接探查指定直连私网的 /24–/30，支持显式端口，默认 80 和 8086。无需米家授权，也不建立登录会话。结果验证极客版网页，家庭和 DID 仍需后续绑定。提供 `--home-id` 时查询该家庭的云端候选，也可同时指定网段复核可达性。若 LAN 验证了同一云端候选地址，会保留家庭和设备信息并标记 `verifiedByLan`。
+
 ## 定位失败与手动回退
 
 先在用户选定的家庭列出设备，结合实际 name、model、spec_type、房间及在线状态识别独立中枢、明确内置中枢的路由器/屏幕/音箱，以及智能存储等候选。无无线网关功能的存储设备仍可承载中枢；不要求 model/spec_type 包含 gateway，不根据旧款 Mesh 音箱反例排除其他音箱。不要只按 gateway 名称过滤；昵称、Pro 后缀、主/子路由角色与极客功能支持都需核对。面向用户的定位流程与官方型号来源随完整 Skill 分发。

@@ -43,7 +43,7 @@ export const VarEntry = z
   .passthrough();
 export type VarEntry = z.infer<typeof VarEntry>;
 
-export const VarListResponse = z.record(VarEntry);
+export const VarListResponse = z.record(z.string(), VarEntry);
 export type VarListResponse = z.infer<typeof VarListResponse>;
 
 // F66-VarEntry-strict + F66h fix (2026-05-31 live-probe): /api/getVarConfig

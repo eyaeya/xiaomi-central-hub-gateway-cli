@@ -10,18 +10,16 @@ export const DURATION_UNITS = ['ms', 's', 'min', 'hour', 'm'] as const;
 export type DurationUnit = (typeof DURATION_UNITS)[number];
 
 export const DurationUnitSchema = z.enum(DURATION_UNITS, {
-  errorMap: () => ({
-    message: 'duration unit must be one of ms, s, min, or hour (legacy m is also accepted)',
-  }),
+  error: 'duration unit must be one of ms, s, min, or hour (legacy m is also accepted)',
 });
 
 // Keep the gateway-compatible sign policy in the runtime fields: delay and
 // loop accept integer zero (and legacy integer values generally), while
 // statusLast and eventSequence retain their existing positive-only schemas.
 export const DurationValueSchema = z
-  .number({ invalid_type_error: 'duration value must be a finite number' })
+  .number({ error: 'duration value must be a finite number' })
   .finite('duration value must be finite')
-  .int('duration value must be an integer');
+  .refine(Number.isInteger, 'duration value must be an integer');
 
 const DURATION_MULTIPLIERS: Readonly<Record<DurationUnit, number>> = {
   ms: 1,

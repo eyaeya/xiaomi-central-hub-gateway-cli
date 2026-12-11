@@ -21,6 +21,12 @@
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。npm 包：[`@eyaeya/xgg-cli`](https://www.npmjs.com/package/@eyaeya/xgg-cli)、[`@eyaeya/xgg-core`](https://www.npmjs.com/package/@eyaeya/xgg-core)。
 
+## v3.3.0：米家 App 自动化、独立画像与极客版联动
+
+- 查询 App 自动化、手动场景详情、执行日志和设备卡片。通过审核预览创建默认停用的规则，写入时重新校验引用和卡片。
+- 支持 App 历史独立画像、跨 App 与极客版的目标推荐和排障，以及基于字符串虚拟事件的双向联动规划。
+- 新增极客版每日属性模板、米家设备改名和无云端授权的直连局域网发现。命令与验收流程随 `xgg-rule-authoring` Skill 一起安装。
+
 ## v3.2.3：修复米家扫码与规则列表
 
 `xgg cloud login --wait` 先发起长轮询再输出二维码，修复扫码确认页的 `70036`。未登录的小米账号浏览器会进入网页登录页。规则列表现在可以读取带 `ax`、`ay` 的画布设置，导出、写前快照和写回时也会保留扩展字段。CLI、Core 与完整 Skill 同步为 3.2.3。
@@ -59,6 +65,12 @@ xgg light formula brightness \
 `xgg update --check` 单独检查版本，`xgg update` 检查并升级受支持的 npm 全局安装。合适的前台只读命令通过命令行解析后，CLI 在业务查询前自动检查：成功检查后间隔至少 24 小时，失败后至少 1 小时再试；发现并安装新版本时立即切换，由新 CLI 执行本次查询且仅执行一次，不重启已有网关 daemon。
 
 更新默认先访问 npm 官方源，不可用时回退 npmmirror；可以指定其他可信 HTTPS registry。镜像可能延迟或不可达，结果会标明来源与降级状态，离线不能算“已是最新”。源码、项目局部安装、npx 缓存与 pnpm 链接安装不自动覆盖。完整行为和退出方式见下文[检查与升级](#检查与升级)，本次变更见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+
+## 米家 App 自动化与极客版
+
+使用 `xgg automation recommend --home-id <HOME_ID>` 定位可用目标。用 `xgg cloud automation list|view|logs` 查看 App 定义和执行，用 `xgg cloud scene view` 查看引用的手动场景，再用 `xgg automation diagnose` 核对两侧可能控制同一设备的规则。新 App 创建和极客版每日定时模板先预览，确认后保存为关闭规则。
+
+`xgg learn app` 可按家庭和设备范围用 App 历史生成无中枢画像。`xgg automation bridge plan` 根据实时卡片和中枢设备证据规划单向虚拟事件联动。命令、确认、数据范围和联动验收见 [App 自动化参考](skills/xgg-rule-authoring/references/app-automation.md)。
 
 ## 云端直控、中枢定位与联调
 

@@ -71,3 +71,12 @@ export * from './cloud/transport.js';
 export * from './cloud/resources.js';
 export * from './cloud/gateway.js';
 export * from './cloud/snapshot.js';
+
+export * from './cloud/app.js';
+export * from './schemas/cloud-app.js';
+export * from './cloud/app-cards.js';
+export * from './cloud/app-write.js';
+export * from './cloud/app-study.js';
+export * from './cloud/gateway-discovery.js';
+export { DeviceSpecSchema } from './schemas/device-spec.js';
+export { prepareDailyPropertyRule } from './resources/rules.js';

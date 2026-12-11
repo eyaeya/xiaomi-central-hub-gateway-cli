@@ -66,6 +66,7 @@ const expectedTypedMutationSurfaces = [
   'rule rename',
   'rule set',
   'rule set-tags',
+  'rule template daily-property',
   'variable create',
   'variable delete',
   'variable set-config',
@@ -187,6 +188,19 @@ const typedMutationCases = [
   {
     command: 'rule set-tags',
     args: () => ['rule', 'set-tags', 'rule1', '--tags', 'guard'],
+  },
+  {
+    command: 'rule template daily-property',
+    args: (file) => [
+      'rule',
+      'template',
+      'daily-property',
+      '--body',
+      file,
+      '--apply',
+      '--confirm-plan-id',
+      'reviewed',
+    ],
   },
   {
     command: 'variable create',
@@ -960,3 +974,22 @@ function findCommand(program, path) {
 }
 
 assert.equal(relative(repositoryRoot, cliPath), 'packages/cli/dist/cli.js');
+
+test('new App mutations require snapshots in Agent mode before reading credentials', async (t) => {
+  const agent = await startFakeAgent(t);
+  const home = ['--home-id', '1'];
+  const body = join(agent.root, 'unused.json');
+  const create = [...home, '--body', body, '--apply', '--confirm-plan-id', 'reviewed'];
+  const commands = [
+    ['cloud', 'automation', 'create', ...create],
+    ['cloud', 'scene', 'create', ...create],
+    ['cloud', 'automation', 'enable', 'scene-demo', ...home],
+    ['cloud', 'automation', 'disable', 'scene-demo', ...home],
+    ['cloud', 'device', 'rename', ...home, '--did', 'device-demo', '--name', 'demo'],
+  ];
+  for (const args of commands) {
+    const payload = assertSingleJsonFailure(await runCli(args, agent), 'CONFIG', 5);
+    assert.equal(payload.error.message, AGENT_MODE_SNAPSHOTS_DIR_REQUIRED_MESSAGE);
+    assert.deepEqual(agent.frames, []);
+  }
+});

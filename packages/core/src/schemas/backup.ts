@@ -195,7 +195,7 @@ export const LocalBackupPayload: z.ZodType<LocalBackupPayload> = z
   .object({
     version: z.literal(2),
     rules: z.array(BackupContentRule),
-    variables: z.record(z.record(VarEntry)),
+    variables: z.record(z.string(), z.record(z.string(), VarEntry)),
   })
   .passthrough()
   .superRefine((payload, ctx) => {

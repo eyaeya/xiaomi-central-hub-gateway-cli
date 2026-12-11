@@ -19,7 +19,7 @@ export type StatusLastCfg = z.infer<typeof StatusLastCfg>;
 // `Number.isInteger(timeout) && timeout >= 1` (milliseconds).
 export const StatusLastProps = z
   .object({
-    timeout: z.number().int().min(1),
+    timeout: z.number().min(1).refine(Number.isInteger, 'Expected integer'),
   })
   .strict();
 export type StatusLastProps = z.infer<typeof StatusLastProps>;

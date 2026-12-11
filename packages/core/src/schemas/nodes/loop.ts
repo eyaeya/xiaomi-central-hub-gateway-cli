@@ -20,7 +20,7 @@ export type LoopCfg = z.infer<typeof LoopCfg>;
 // and false-rejected imported rules carrying `interval: 0`.
 export const LoopProps = z
   .object({
-    interval: z.number().int(),
+    interval: z.number().refine(Number.isInteger, 'Expected integer'),
   })
   .strict();
 export type LoopProps = z.infer<typeof LoopProps>;

@@ -1,0 +1,38 @@
+{
+  "TCA_list": {
+    "model_TCA_list": [
+      {
+        "model": "demo.switch.sample",
+        "dids": [
+          {
+            "did": "device-demo"
+          }
+        ],
+        "value": {
+          "action_list": [
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": 1,
+              "name": "打开",
+              "payload": {
+                "command": "set_properties",
+                "value": [
+                  {
+                    "siid": 2,
+                    "piid": 1,
+                    "value": true
+                  }
+                ]
+              }
+            }
+          ],
+          "launch": []
+        }
+      }
+    ]
+  },
+  "has_more": false,
+  "max_did": "",
+  "max_home_id": "1"
+}
