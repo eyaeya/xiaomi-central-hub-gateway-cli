@@ -147,6 +147,29 @@ export function projectBehavior(value: unknown, issues: Set<string>, depth = 0):
   return result;
 }
 
+function wireDeviceId(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.trim()) return value;
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
+}
+
+function collectDeviceReferences(value: unknown, ids: Set<string>): void {
+  const pending = [value];
+  while (pending.length) {
+    const entry = pending.pop();
+    if (Array.isArray(entry)) {
+      for (const item of entry) pending.push(item);
+      continue;
+    }
+    for (const [key, child] of Object.entries(asObject(entry) ?? {})) {
+      if (key === 'did' || key === 'device_id' || key === 'deviceId') {
+        const did = wireDeviceId(child);
+        if (did) ids.add(did);
+      }
+      pending.push(key.endsWith('_json') ? decodeSection(child) : child);
+    }
+  }
+}
+
 function actionsIn(definition: JsonObject): JsonObject[] {
   return [definition.scene_action, definition.scene_else_action].flatMap((section) => {
     const actions = asObject(section)?.actions;
@@ -162,6 +185,7 @@ function actionsIn(definition: JsonObject): JsonObject[] {
 export interface AppSceneView extends AppSceneSummary {
   definition: JsonObject;
   deviceIds: string[];
+  referencedDeviceIds: string[];
   issues: string[];
   references: {
     id: string;
@@ -173,22 +197,43 @@ export interface AppSceneView extends AppSceneSummary {
 
 type AppHistoryRow = ReturnType<typeof AppHistoryEntry.parse>;
 export type AppHistoryRecord = AppHistoryRow & { fingerprint: string };
-/** Legacy history may round the ID before it reaches xgg. Name + numeric
- * projection is a diagnostic lead, never a join to a rule definition. */
-export function isPossibleAppHistoryMatch(
-  record: Pick<AppHistoryRecord, 'userSceneId' | 'name'>,
-  scene: { id: string; name: string },
-): boolean {
-  const projection = Number(scene.id);
-  return (
-    record.userSceneId !== scene.id &&
-    record.name === scene.name &&
-    /^[0-9]+$/.test(scene.id) &&
-    /^[0-9]+$/.test(record.userSceneId) &&
-    Number.isFinite(projection) &&
-    !Number.isSafeInteger(projection) &&
-    Number(record.userSceneId) === projection
-  );
+type HistoryScene = Pick<AppSceneSummary, 'id' | 'name'>;
+
+function unsafeSceneIdProjection(id: string): number | undefined {
+  const number = Number(id);
+  return /^[0-9]+$/.test(id) && Number.isFinite(number) && !Number.isSafeInteger(number)
+    ? number
+    : undefined;
+}
+
+/** Share the attribution policy across logs, diagnosis and durable studies. */
+export function appHistoryAttributor(scenes: readonly HistoryScene[]) {
+  const exact = new Map(scenes.map((scene) => [scene.id, scene]));
+  const projected = new Map<number, HistoryScene[]>();
+  for (const scene of scenes) {
+    const value = unsafeSceneIdProjection(scene.id);
+    if (value === undefined) continue;
+    const group = projected.get(value) ?? [];
+    group.push(scene);
+    projected.set(value, group);
+  }
+  return (record: Pick<AppHistoryRecord, 'userSceneId' | 'name'>) => {
+    const scene = exact.get(record.userSceneId);
+    const projection = unsafeSceneIdProjection(record.userSceneId);
+    if (projection === undefined) return { confirmedId: scene?.id, candidateIds: [] as string[] };
+    const group = projected.get(projection) ?? [];
+    return {
+      confirmedId: undefined,
+      candidateIds: group
+        .filter((item) => item.id === record.userSceneId || item.name === record.name)
+        .map((item) => item.id),
+    };
+  };
+}
+
+export interface AppHistoryCursor {
+  deviceIds: string[];
+  cursor: number;
 }
 
 export interface AppHistoryGap {
@@ -204,6 +249,7 @@ export interface AppHistoryResult {
   until: number;
   records: AppHistoryRecord[];
   unmatchedCandidates?: AppHistoryRecord[];
+  continuations?: AppHistoryCursor[];
   gaps: AppHistoryGap[];
 }
 
@@ -298,6 +344,7 @@ export class AppAutomationClient {
     const candidates = index.byId;
     const issues = new Set(index.issues);
     const deviceIds = new Set<string>();
+    const referencedDeviceIds = new Set<string>();
     const references: AppSceneView['references'] = [];
     const analyzed = new Map<string, string[]>();
     const walk = (id: string, ancestors: ReadonlySet<string>): JsonObject => {
@@ -314,6 +361,16 @@ export class AppAutomationClient {
         try {
           const section = decodeSection(row[key]);
           if (section !== null && !asObject(section)) throw new Error('Invalid section');
+          collectDeviceReferences(section, referencedDeviceIds);
+          for (const group of [asObject(section)?.triggers, asObject(section)?.conditions]) {
+            if (!Array.isArray(group)) continue;
+            for (const input of group) {
+              if (asObject(input)?.src !== 'device') continue;
+              const refs = new Set<string>();
+              collectDeviceReferences(input, refs);
+              if (!refs.size) issues.add('unresolved-device-input');
+            }
+          }
           definition[key] = projectBehavior(section, issues);
         } catch {
           issues.add(`unrecognized-${key}`);
@@ -366,6 +423,7 @@ export class AppAutomationClient {
       ...(enabled !== undefined && { enabled }),
       definition,
       deviceIds: [...deviceIds],
+      referencedDeviceIds: [...referencedDeviceIds],
       issues: [...issues],
       references,
     };
@@ -384,6 +442,125 @@ export class AppAutomationClient {
     return index.scenes.map((scene) => this.describe(scene, index));
   }
 
+  async assertBridgeSignalAvailable(
+    homeId: string,
+    signal: string,
+    target: { did: string; siid: number; aiid: number; eiid: number },
+  ): Promise<void> {
+    const index = await this.index(homeId);
+    const incomplete = () =>
+      new ConfigError(
+        'App scene definitions are incomplete; virtual signal reuse cannot be checked',
+        domain,
+      );
+    const reused = () =>
+      new ConfigError('An App rule already uses this virtual signal; choose a fresh one', domain);
+    const decode = (value: unknown) => {
+      try {
+        return decodeSection(value);
+      } catch {
+        throw incomplete();
+      }
+    };
+    const entriesOf = (section: unknown, key: string, required: boolean) => {
+      const value = decode(section);
+      if (!required && (value == null || value === '')) return [];
+      const items = asObject(value)?.[key];
+      if (!Array.isArray(items) || (required && items.length === 0)) throw incomplete();
+      return items.map((item) => {
+        const row = asObject(item);
+        if (!row) throw incomplete();
+        return row;
+      });
+    };
+    if (index.issues.length) throw incomplete();
+    for (const scene of index.scenes) {
+      const row = index.details.get(scene.id);
+      if (!row) throw incomplete();
+      const inputs = [
+        ...entriesOf(row.scene_trigger, 'triggers', scene.kind === 'automation'),
+        ...entriesOf(row.scene_condition, 'conditions', false),
+      ];
+      for (const input of inputs) {
+        if (
+          typeof input.src !== 'string' ||
+          !input.src ||
+          typeof input.key !== 'string' ||
+          !input.key
+        )
+          throw incomplete();
+        if (input.src !== 'device') continue;
+        const dids = new Set<string>();
+        try {
+          collectDeviceReferences(input, dids);
+        } catch {
+          throw incomplete();
+        }
+        if (!dids.size) throw incomplete();
+        if (!dids.has(target.did) || !input.key.startsWith('event.')) continue;
+        const event = /^event\.(?:.*\.)?(\d+)\.(\d+)$/.exec(input.key);
+        if (!event) throw incomplete();
+        if (Number(event[1]) !== target.siid || Number(event[2]) !== target.eiid) continue;
+        const value = asObject(decode(input.value_json ?? input.value));
+        const args = asObject(value?.sub_props)?.attr;
+        if (
+          !Array.isArray(args) ||
+          !args.length ||
+          args.some((arg) => typeof asObject(arg)?.value !== 'string')
+        )
+          throw incomplete();
+        if (args.some((arg) => asObject(arg)?.value === signal)) throw reused();
+      }
+      for (const action of [
+        ...entriesOf(row.scene_action, 'actions', true),
+        ...entriesOf(row.scene_else_action, 'actions', false),
+      ]) {
+        const payload = asObject(decode(action.payload_json ?? action.payload));
+        if (!payload) throw incomplete();
+        if (action.type === 1 || action.type === '1') {
+          if (!Number.isFinite(payload.delay_time)) throw incomplete();
+          continue;
+        }
+        if (action.type === 2 || action.type === '2') {
+          const id = wireDeviceId(payload.scene_id ?? action.scene_id);
+          if (!id || index.byId.get(id)?.kind !== 'manual') throw incomplete();
+          continue;
+        }
+        if (
+          (action.type !== 0 && action.type !== '0') ||
+          typeof payload.command !== 'string' ||
+          !payload.command ||
+          !Object.hasOwn(payload, 'value')
+        )
+          throw incomplete();
+        const value = asObject(decode(payload.value));
+        const outerDid = wireDeviceId(payload.did);
+        const innerDid = wireDeviceId(value?.did);
+        if (
+          outerDid &&
+          innerDid &&
+          outerDid !== innerDid &&
+          (outerDid === target.did || innerDid === target.did)
+        )
+          throw incomplete();
+        const did = outerDid ?? innerDid;
+        if (!did) throw incomplete();
+        if (did !== target.did || !/(?:^|\.)action$/.test(payload.command)) continue;
+        if (!Number.isSafeInteger(value?.siid) || !Number.isSafeInteger(value?.aiid))
+          throw incomplete();
+        if (value?.siid !== target.siid || value.aiid !== target.aiid) continue;
+        const inputs = value.in;
+        if (
+          !Array.isArray(inputs) ||
+          !inputs.length ||
+          inputs.some((item) => typeof asObject(item)?.value !== 'string')
+        )
+          throw incomplete();
+        if (inputs.some((item) => asObject(item)?.value === signal)) throw reused();
+      }
+    }
+  }
+
   async history(input: {
     homeId: string;
     deviceIds?: string[];
@@ -392,8 +569,9 @@ export class AppAutomationClient {
     maxPages?: number;
     sceneId?: string;
     sceneName?: string;
+    resume?: AppHistoryCursor[];
   }): Promise<AppHistoryResult> {
-    const { homeId, since, until, sceneId, sceneName, maxPages = 10 } = input;
+    const { homeId, since, until, sceneId, maxPages = 10 } = input;
     if (
       !Number.isSafeInteger(since) ||
       since < 0 ||
@@ -412,16 +590,45 @@ export class AppAutomationClient {
       throw new ConfigError('App log devices must belong to this home', domain);
     if (deviceIds.length > 300)
       throw new ConfigError('Select at most 300 devices for App logs', domain);
+    const batches: AppHistoryCursor[] = [];
+    for (let offset = 0; offset < deviceIds.length; offset += APP_HISTORY_DEVICES) {
+      batches.push({
+        deviceIds: deviceIds.slice(offset, offset + APP_HISTORY_DEVICES),
+        cursor: until,
+      });
+    }
+    const batchKeys = new Set(batches.map((batch) => JSON.stringify(batch.deviceIds)));
+    if (
+      input.resume &&
+      (new Set(input.resume.map((batch) => JSON.stringify(batch.deviceIds))).size !==
+        input.resume.length ||
+        input.resume.some(
+          (batch) =>
+            !batchKeys.has(JSON.stringify(batch.deviceIds)) ||
+            !Number.isSafeInteger(batch.cursor) ||
+            batch.cursor < since ||
+            batch.cursor > until,
+        ))
+    ) {
+      throw new ConfigError(
+        'App history continuation does not match the requested device batches and window',
+        domain,
+      );
+    }
+    const attribute =
+      sceneId === undefined ? undefined : appHistoryAttributor(await this.list(homeId));
     const gaps: AppHistoryGap[] = [];
+    const continuations: AppHistoryCursor[] = [];
+    const candidates = new Set<string>();
     const records = new Map<string, AppHistoryRecord>();
     const limit = 50;
     let retainedBytes = 0;
     let allocationLimit = false;
-    for (let offset = 0; offset < deviceIds.length; offset += APP_HISTORY_DEVICES) {
-      const batch = deviceIds.slice(offset, offset + APP_HISTORY_DEVICES);
-      let cursor = until;
+    for (const { deviceIds: batch, cursor: start } of input.resume ?? batches) {
+      let cursor = start;
       if (allocationLimit) {
         gaps.push({ reason: 'history-size-limit', deviceIds: batch, cursor });
+        continuations.push({ deviceIds: batch, cursor });
         continue;
       }
       for (let page = 1; page <= maxPages; page++) {
@@ -441,6 +648,7 @@ export class AppAutomationClient {
         } catch (error) {
           if (!(error instanceof XggError)) throw error;
           gaps.push({ reason: 'page-failed', code: error.code, deviceIds: batch, cursor });
+          continuations.push({ deviceIds: batch, cursor });
           break;
         }
         if (!rows.length) break;
@@ -449,17 +657,12 @@ export class AppAutomationClient {
           gaps.push({ reason: 'timestamp-outside-page', deviceIds: batch, cursor });
         }
         for (const record of rows) {
-          if (
-            record.homeId !== homeId ||
-            record.time < since ||
-            record.time > cursor ||
-            (sceneId !== undefined &&
-              record.userSceneId !== sceneId &&
-              (sceneName === undefined ||
-                !isPossibleAppHistoryMatch(record, { id: sceneId, name: sceneName })))
-          )
-            continue;
+          if (record.homeId !== homeId || record.time < since || record.time > cursor) continue;
+          const identity = attribute?.(record);
+          const candidate = sceneId !== undefined && identity?.candidateIds.includes(sceneId);
+          if (sceneId !== undefined && identity?.confirmedId !== sceneId && !candidate) continue;
           const fingerprint = factualHash(record);
+          if (candidate) candidates.add(fingerprint);
           if (seen.has(fingerprint)) {
             if (
               !gaps.some(
@@ -478,6 +681,7 @@ export class AppAutomationClient {
           if (retainedBytes > 16 * 1024 * 1024 || records.size >= 10_000) {
             gaps.push({ reason: 'history-size-limit', deviceIds: batch, cursor });
             allocationLimit = true;
+            continuations.push({ deviceIds: batch, cursor });
             break;
           }
           records.set(fingerprint, { ...record, fingerprint });
@@ -485,30 +689,30 @@ export class AppAutomationClient {
         if (allocationLimit) break;
         const oldest = Math.min(...rows.map((record) => record.time));
         if (rows.length < limit || oldest < since) break;
-        if (page === maxPages) {
-          gaps.push({ reason: 'page-limit', deviceIds: batch, cursor: oldest });
-        } else if (oldest >= cursor) {
+        if (oldest >= cursor) {
           gaps.push({ reason: 'saturated-boundary-second', deviceIds: batch, cursor });
           if (cursor === since) break;
           cursor--;
         } else {
           cursor = oldest;
         }
+        if (page === maxPages) {
+          gaps.push({ reason: 'page-limit', deviceIds: batch, cursor });
+          continuations.push({ deviceIds: batch, cursor });
+        }
       }
     }
     const chronological = [...records.values()].sort((a, b) => a.time - b.time);
-    const candidates =
-      sceneId === undefined ? [] : chronological.filter((record) => record.userSceneId !== sceneId);
     return {
       homeId,
       deviceIds,
       since,
       until,
-      records:
-        sceneId === undefined
-          ? chronological
-          : chronological.filter((record) => record.userSceneId === sceneId),
-      ...(candidates.length && { unmatchedCandidates: candidates }),
+      records: chronological.filter((record) => !candidates.has(record.fingerprint)),
+      ...(candidates.size && {
+        unmatchedCandidates: chronological.filter((record) => candidates.has(record.fingerprint)),
+      }),
+      ...(continuations.length && { continuations }),
       gaps,
     };
   }

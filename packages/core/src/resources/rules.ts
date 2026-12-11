@@ -3269,6 +3269,7 @@ function synthesizeNodeFromShortcut(
     model?: string;
   },
   spec: DeviceSpec,
+  literalValue?: number | string | boolean,
 ): Record<string, unknown> {
   // F64b: pulled out of the device closure so the spec-resolver error
   // formatter (formatSiidCandidates) can annotate candidate siids with
@@ -3493,7 +3494,9 @@ function synthesizeNodeFromShortcut(
     }
 
     if (shortcut.deviceProperty) {
-      if (shortcut.value === undefined) {
+      // JSON templates pass a typed literal, while node add keeps its text flag grammar.
+      const textValue = shortcut.value ?? '';
+      if (shortcut.value === undefined && literalValue === undefined) {
         throw new ConfigError(
           'deviceOutput property-write shortcut requires --value (the value to write)',
         );
@@ -3509,14 +3512,27 @@ function synthesizeNodeFromShortcut(
         property,
         `property "${shortcut.deviceProperty}" on ${spec.type}`,
       );
+      if (literalValue !== undefined) {
+        const expected =
+          property.format === 'bool'
+            ? 'boolean'
+            : property.format === 'string'
+              ? 'string'
+              : 'number';
+        const context = `property "${shortcut.deviceProperty}" (piid=${property.iid})`;
+        const received = typeof literalValue;
+        if (received !== expected)
+          throw new ConfigError(`${context} requires a JSON ${expected} literal`);
+        coerceDeviceOutputLiteral(literalValue, property, context);
+      }
       // A single leading dollar keeps the established variable-reference
       // grammar. Doubling it escapes exactly one dollar so string literals
       // such as "$hello" and "$global.foo" can round-trip without being
       // rejected or silently reinterpreted as variables.
-      const escapedLiteral = shortcut.value.startsWith('$$') ? shortcut.value.slice(1) : null;
+      const escapedLiteral = textValue.startsWith('$$') ? textValue.slice(1) : null;
       const varRef =
-        escapedLiteral === null && shortcut.value.startsWith('$')
-          ? parseVariableReference(shortcut.value, miotActionVariableDtype(property.format))
+        literalValue === undefined && escapedLiteral === null && textValue.startsWith('$')
+          ? parseVariableReference(textValue, miotActionVariableDtype(property.format))
           : null;
       if (varRef !== null) {
         assertCanonicalDeviceOutputVariableTarget(
@@ -3525,13 +3541,14 @@ function synthesizeNodeFromShortcut(
         );
       }
       const coerced =
-        varRef === null
+        literalValue ??
+        (varRef === null
           ? coerceDeviceOutputLiteral(
-              escapedLiteral ?? shortcut.value,
+              escapedLiteral ?? textValue,
               property,
               `property "${shortcut.deviceProperty}" (piid=${property.iid})`,
             )
-          : null;
+          : null);
       return {
         id,
         type: 'deviceOutput',
@@ -5257,8 +5274,6 @@ export async function prepareDailyPropertyRule(
       throw new ConfigError('Daily template target is absent from the gateway inventory');
     if (!device.specV2Access && !device.specV3Access)
       throw new ConfigError('Template output has no supported device route');
-    if (typeof action.value === 'string' && action.value.startsWith('$'))
-      throw new ConfigError('Daily property template accepts literal values');
     const spec = await getSpec(device.urn);
     const node = synthesizeNodeFromShortcut(
       {
@@ -5267,11 +5282,11 @@ export async function prepareDailyPropertyRule(
         deviceDid: action.did,
         deviceProperty: action.property,
         ...(action.siid !== undefined && { deviceSiid: action.siid }),
-        value: String(action.value),
         pos: { x: 340, y: index * 200, width: 240, height: 140 },
       },
       { ...device, did: action.did },
       spec,
+      action.value,
     );
     const props = node.props as { siid: number; piid: number };
     const target = JSON.stringify([action.did, props.siid, props.piid]);

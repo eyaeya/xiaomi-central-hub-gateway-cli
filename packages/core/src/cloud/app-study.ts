@@ -3,12 +3,7 @@ import { z } from 'zod';
 import { AppHistoryEntry, AppId } from '../schemas/cloud-app.js';
 import { ConfigError } from '../transport/errors.js';
 import type { HabitLearningStudyStore } from '../usecases/habit-learning-store.js';
-import {
-  type AppAutomationClient,
-  asObject,
-  factualHash,
-  isPossibleAppHistoryMatch,
-} from './app.js';
+import { type AppAutomationClient, appHistoryAttributor, asObject, factualHash } from './app.js';
 
 type AppStudyStore = Pick<HabitLearningStudyStore, 'readState' | 'readJournal' | 'withLock'>;
 
@@ -40,11 +35,21 @@ const configEntry = z.object({
   schedules: z.array(z.string().max(256)).max(64),
   definitionPartial: z.boolean(),
 });
+const pendingScan = z.object({
+  since: epoch,
+  until: epoch,
+  batches: z
+    .array(z.object({ deviceIds: z.array(AppId).min(1).max(20), cursor: epoch }))
+    .min(1)
+    .max(15),
+});
 const checkpoint = z.object({
   schemaVersion: z.literal(1),
   plan: planSchema,
   scannedThrough: epoch.optional(),
   config: z.array(configEntry).max(6000).optional(),
+  configScope: z.object({ outside: epoch, unresolved: epoch }).optional(),
+  pending: pendingScan.optional(),
   gaps: z.array(gapSchema).max(2000),
 });
 const clarification = z
@@ -56,7 +61,13 @@ const clarification = z
   .strict();
 const clarifications = z.array(clarification).max(128);
 const logRecord = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('execution'), fingerprint: z.string(), entry: AppHistoryEntry }),
+  z.object({
+    kind: z.literal('execution'),
+    fingerprint: z.string(),
+    entry: AppHistoryEntry,
+    attributionVerified: z.boolean().optional(),
+    candidateSceneIds: z.array(AppId).max(6000).optional(),
+  }),
   z.object({
     kind: z.literal('user-clarification'),
     fingerprint: z.string(),
@@ -147,12 +158,37 @@ export async function collectAppStudy(
     if (notes.data.some((note) => note.time < plan.since || note.time > through)) {
       throw new ConfigError('Clarification times must be inside the observed study window');
     }
-    const first = state.gaps.length ? plan.since : (state.scannedThrough ?? plan.since);
+    const pending = state.pending;
+    const first =
+      pending?.since ?? (state.configScope ? (state.scannedThrough ?? plan.since) : plan.since);
+    const last = pending?.until ?? through;
+    if (last > through)
+      throw new ConfigError('App study observation clock moved before its checkpoint');
+    const devices = new Set(plan.deviceIds);
     const [result, scenes] = await Promise.all([
-      api.history({ homeId: plan.homeId, deviceIds: plan.deviceIds, since: first, until: through }),
+      api.history({
+        homeId: plan.homeId,
+        deviceIds: plan.deviceIds,
+        since: first,
+        until: last,
+        ...(pending && { resume: pending.batches }),
+      }),
       api.views(plan.homeId),
     ]);
-    const config = scenes.map((scene) => {
+    const configScope = { outside: 0, unresolved: 0 };
+    const config = scenes.flatMap((scene) => {
+      if (scene.issues.length || scene.references.some((ref) => ref.status !== 'resolved')) {
+        configScope.unresolved++;
+        return [];
+      }
+      if (!scene.deviceIds.length) {
+        configScope.unresolved++;
+        return [];
+      }
+      if ([...scene.deviceIds, ...scene.referencedDeviceIds].some((did) => !devices.has(did))) {
+        configScope.outside++;
+        return [];
+      }
       const triggers = asObject(scene.definition.scene_trigger)?.triggers;
       const schedules = Array.isArray(triggers)
         ? triggers
@@ -164,25 +200,49 @@ export async function collectAppStudy(
             })
             .slice(0, 64)
         : [];
-      return {
-        id: scene.id,
-        name: scene.name,
-        kind: scene.kind,
-        enabled: scene.enabled,
-        schedules,
-        definitionPartial: scene.issues.length > 0,
-      };
+      return [
+        {
+          id: scene.id,
+          name: scene.name,
+          kind: scene.kind,
+          enabled: scene.enabled,
+          schedules,
+          definitionPartial: false,
+        },
+      ];
     });
     if (!z.array(configEntry).max(6000).safeParse(config).success)
       throw new ConfigError('Unsupported App study configuration');
-    const existing = await store.readJournal();
-    const fingerprints = new Set(existing.map((raw) => logRecord.parse(raw).fingerprint));
+    const existing = (await store.readJournal()).map((raw) => logRecord.parse(raw));
+    const retained = existing.filter(
+      (row) => row.kind === 'user-clarification' || row.attributionVerified !== undefined,
+    );
+    const fingerprints = new Set(retained.map((row) => row.fingerprint));
+    const attribute = appHistoryAttributor(scenes);
+    const allowedScenes = new Set(config.map((scene) => scene.id));
     const incoming = [
-      ...result.records.map(({ fingerprint, ...entry }) => ({
-        kind: 'execution' as const,
-        fingerprint,
-        entry,
-      })),
+      ...result.records.flatMap(({ fingerprint, ...entry }) => {
+        const { confirmedId, candidateIds } = attribute(entry);
+        const attributionVerified = confirmedId !== undefined && allowedScenes.has(confirmedId);
+        const scopedActions =
+          entry.msg?.filter((action) => action.target && devices.has(action.target)) ?? [];
+        if (!attributionVerified && !scopedActions.length) return [];
+        // A selected device appearing in a mixed run does not authorize its other actions or name.
+        const { name, msg: _originalActions, ...metadata } = entry;
+        return [
+          {
+            kind: 'execution' as const,
+            fingerprint,
+            attributionVerified,
+            candidateSceneIds: candidateIds.filter((id) => allowedScenes.has(id)),
+            entry: {
+              ...metadata,
+              ...(attributionVerified && name !== undefined && { name }),
+              msg: scopedActions,
+            },
+          },
+        ];
+      }),
       ...notes.data.map((entry) => ({
         kind: 'user-clarification' as const,
         fingerprint: factualHash(['clarification', entry]),
@@ -194,20 +254,41 @@ export async function collectAppStudy(
       fingerprints.add(record.fingerprint);
       return true;
     });
-    await transaction.appendJournal(newRecords);
+    if (retained.length !== existing.length) {
+      // Older versions wrote unscoped entries. Drop them atomically under the study lock.
+      await transaction.replaceJournal([...retained, ...newRecords]);
+    } else {
+      await transaction.appendJournal(newRecords);
+    }
+    const retainedGaps = new Map(
+      [...(state.configScope ? state.gaps : []), ...result.gaps]
+        .filter((gap) => !['page-limit', 'history-size-limit', 'page-failed'].includes(gap.reason))
+        .map((gap) => [JSON.stringify(gap), gap]),
+    );
+    const gaps = [
+      ...retainedGaps.values(),
+      ...result.gaps.filter((gap) =>
+        ['page-limit', 'history-size-limit', 'page-failed'].includes(gap.reason),
+      ),
+    ].slice(-2000);
+    const next = result.continuations?.length
+      ? { since: first, until: last, batches: result.continuations }
+      : undefined;
     await transaction.writeState({
       schemaVersion: 1,
       plan,
-      scannedThrough: through,
+      scannedThrough: last,
       config,
-      gaps: result.gaps,
+      configScope,
+      gaps,
+      ...(next && { pending: next }),
     });
     return {
       source: 'app',
       planId: plan.planId,
-      scannedThrough: through,
+      scannedThrough: last,
       added: newRecords.length,
-      gaps: result.gaps,
+      gaps,
     };
   });
 }
@@ -221,7 +302,10 @@ export async function readAppStudyProfile(store: AppStudyStore) {
         return [row.fingerprint, row];
       }),
     );
-    const sceneConfig = new Map(state.config?.map((scene) => [scene.id, scene]));
+    const config = state.configScope ? (state.config ?? []) : [];
+    const attribute = appHistoryAttributor(config);
+    const allowedScenes = new Set(config.map((scene) => scene.id));
+    const devices = new Set(state.plan.deviceIds);
     const observed = new Map<
       string,
       {
@@ -240,6 +324,7 @@ export async function readAppStudyProfile(store: AppStudyStore) {
         userClarifications.push(record.entry);
         continue;
       }
+      if (record.attributionVerified === undefined) continue;
       const { userSceneId: sceneId, homeId, time, status } = record.entry;
       if (
         homeId !== state.plan.homeId ||
@@ -247,25 +332,33 @@ export async function readAppStudyProfile(store: AppStudyStore) {
         time > (state.scannedThrough ?? -1)
       )
         continue;
-      const rows = observed.get(sceneId) ?? {
+      const identity = record.attributionVerified === true ? attribute(record.entry) : undefined;
+      const knownDefinition = identity?.confirmedId !== undefined;
+      if (
+        !knownDefinition &&
+        !record.entry.msg?.some((action) => action.target && devices.has(action.target))
+      )
+        continue;
+      // Never combine a confirmed execution with a conflicting or unmatched row.
+      const key = JSON.stringify([sceneId, knownDefinition]);
+      const rows = observed.get(key) ?? {
         sceneId,
-        knownDefinition: sceneConfig.has(sceneId),
+        knownDefinition,
         count: 0,
         first: time,
         last: time,
         statusCounts: Object.create(null) as Record<string, number>,
       };
-      if (!rows.knownDefinition && rows.possibleDefinitionIds === undefined) {
-        const candidates = (state.config ?? []).filter((config) =>
-          isPossibleAppHistoryMatch(record.entry, config),
-        );
-        if (candidates.length) rows.possibleDefinitionIds = candidates.map((config) => config.id);
-      }
+      const candidates = (record.candidateSceneIds ?? []).filter((id) => allowedScenes.has(id));
+      if (candidates.length)
+        rows.possibleDefinitionIds = [
+          ...new Set([...(rows.possibleDefinitionIds ?? []), ...candidates]),
+        ];
       rows.count++;
       rows.first = Math.min(rows.first, time);
       rows.last = Math.max(rows.last, time);
       rows.statusCounts[status] = (rows.statusCounts[status] ?? 0) + 1;
-      observed.set(sceneId, rows);
+      observed.set(key, rows);
     }
     const { homeId, planId, since, until, timeZone, deviceIds } = state.plan;
     const coverage = !observed.size ? 'insufficient' : state.gaps.length ? 'gapped' : 'bounded';
@@ -280,7 +373,8 @@ export async function readAppStudyProfile(store: AppStudyStore) {
       scannedThrough: state.scannedThrough ?? null,
       selectedDeviceCount: deviceIds.length,
       gaps: state.gaps.map(({ deviceIds, ...gap }) => ({ ...gap, deviceCount: deviceIds.length })),
-      configuredAutomations: state.config ?? [],
+      configuredAutomations: config,
+      configurationCoverage: state.configScope ?? null,
       observedExecutions: [...observed.values()],
       userClarifications,
     };

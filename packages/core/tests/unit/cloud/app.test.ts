@@ -5,6 +5,7 @@ import {
   AppAutomationClient,
   NotConfirmedError,
   appCatalogue,
+  appHistoryAttributor,
   applyAppScene,
   collectAppStudy,
   describeAppCards,
@@ -16,6 +17,12 @@ import {
   setAppAutomationEnabled,
 } from '../../../src/index.js';
 import type { HabitLearningStudyTransaction } from '../../../src/usecases/habit-learning-store.js';
+
+import { fetchMiotSpec } from '../../../src/http-client.js';
+import { prepareDailyPropertyRule } from '../../../src/resources/rules.js';
+import { SessionStore } from '../../../src/session/index.js';
+
+vi.mock('../../../src/http-client.js', () => ({ fetchMiotSpec: vi.fn() }));
 
 const sample = (name: string) =>
   JSON.parse(
@@ -34,7 +41,7 @@ function fake() {
   const details = sample('details');
   const log = sample('history');
   let name = '示例设备';
-  const history = vi.fn(async () => log);
+  const history = vi.fn(async (_body: Record<string, unknown>) => log);
   const request = vi.fn(
     async (
       path: string,
@@ -45,7 +52,7 @@ function fake() {
         return { homelist: [{ id: 1, name: '测试家庭', uid: 1 }] };
       if (path === '/home/home_device_list')
         return { device_info: [{ did, model: 'demo.switch.sample', name, spec_type: urn }] };
-      if (path === '/scene/history') return history();
+      if (path === '/scene/history') return history(body);
       if (path === '/device/rename') {
         name = String(body.newName);
         return null;
@@ -95,7 +102,120 @@ function fake() {
   return { api: new AppAutomationClient(transport), request, history, simple, details };
 }
 
+function memoryStudy() {
+  let state: unknown;
+  const journal: unknown[] = [];
+  const readState = async <T = unknown>() => state as T | undefined;
+  const tx: HabitLearningStudyTransaction = {
+    readState,
+    async writeState(value) {
+      state = value;
+    },
+    async replaceJournal(rows) {
+      journal.splice(0, journal.length, ...rows);
+    },
+    async appendJournal(rows) {
+      journal.push(...rows);
+      return { records: rows.length, bytes: 0 };
+    },
+  };
+  const store = {
+    readState,
+    readJournal: async <T = unknown>() => journal as T[],
+    withLock: async <T>(run: (tx: HabitLearningStudyTransaction) => Promise<T>) => run(tx),
+  };
+  return { store, journal };
+}
+
 describe('Mi Home App workflows', () => {
+  it('validates raw daily template literals without coercing them', async () => {
+    const store = new SessionStore({ path: 'unused' });
+    const baseUrl = 'http://gateway.test';
+    vi.spyOn(store, 'read').mockResolvedValue({
+      host: baseUrl,
+      socketPath: 'unused',
+      pid: 1,
+      agentVersion: 'test',
+      agentStartedAt: '2026-12-11T00:00:00.000Z',
+      lastValidatedAt: '2026-12-11T00:00:00.000Z',
+    });
+    const device = {
+      specV2Access: true,
+      specV3Access: false,
+      pushAvailable: true,
+      online: true,
+      name: '示例设备',
+      model: 'demo.switch.sample',
+      modelName: 'Demo',
+      urn,
+      roomId: '1',
+      roomName: 'test',
+      icon: '',
+    };
+    const request = vi.fn(async (method: string) =>
+      method === '$ping'
+        ? { host: baseUrl, agentStartedAt: '2026-12-11T00:00:00.000Z' }
+        : { devList: { [did]: device } },
+    );
+    const deps = { baseUrl, store, ipcClient: () => ({ request, close() {} }) };
+    const spec = (await fake().api.transport.getSpec(urn)) as {
+      services: { properties: unknown[] }[];
+    };
+    spec.services[0]?.properties.push({
+      iid: 2,
+      type: 'urn:miot-spec-v2:property:level:00000001:demo:1',
+      description: 'Level',
+      format: 'uint8',
+      access: ['write'],
+      'value-range': [0, 100, 2],
+    });
+    spec.services[0]?.properties.push(
+      {
+        iid: 3,
+        type: 'urn:miot-spec-v2:property:vendor-value:00000002:demo:1',
+        description: 'Vendor',
+        format: 'hex',
+        access: ['write'],
+      },
+      {
+        iid: 4,
+        type: 'urn:miot-spec-v2:property:vendor-toggle:00000003:demo:1',
+        description: 'Toggle',
+        format: 'bool',
+        access: ['write'],
+        'value-list': [{ value: 1, description: 'on' }],
+      },
+    );
+    vi.mocked(fetchMiotSpec).mockResolvedValue(spec);
+    const body = (value: unknown) => ({
+      id: 'templateRule',
+      name: 'Test template',
+      at: '22:00',
+      actions: [{ did, property: 'level', siid: 2, value }],
+    });
+    for (const invalid of [12.5, '12oops', '12', 13]) {
+      await expect(prepareDailyPropertyRule(body(invalid), deps)).rejects.toMatchObject({
+        code: 'CONFIG',
+      });
+    }
+    const valid = await prepareDailyPropertyRule(body(12), deps);
+    expect(valid.nodes[1]?.props).toMatchObject({ value: 12 });
+    for (const [property, value] of [
+      ['vendor-value', 4],
+      ['vendor-toggle', true],
+    ] as const) {
+      const graph = await prepareDailyPropertyRule(
+        {
+          ...body(value),
+          actions: [{ did, property, siid: 2, value }],
+        },
+        deps,
+      );
+      expect(graph.nodes[1]?.props).toMatchObject({ value });
+    }
+    expect(valid.cfg.enable).toBe(false);
+  });
+
   it('correlates definitions and expands manual scenes without exposing unknown payload fields', async () => {
     const { api, details } = fake();
     const result = await api.view('1', '2', 'automation');
@@ -128,10 +248,11 @@ describe('Mi Home App workflows', () => {
   });
 
   it('keeps rounded historical IDs as diagnostic candidates rather than exact matches', async () => {
-    const { api, history } = fake();
+    const { api, history, simple } = fake();
     const exact = (BigInt(Number.MAX_SAFE_INTEGER) + 18n).toString();
     const rounded = String(Number(exact));
     const row = sample('history').history[0];
+    simple.auto_scene_info_list.push({ scene_id: exact, name: row.name });
     history.mockResolvedValueOnce({ history: [{ ...row, userSceneId: rounded }] });
     const result = await api.history({
       homeId: '1',
@@ -143,6 +264,152 @@ describe('Mi Home App workflows', () => {
     });
     expect(result.records).toEqual([]);
     expect(result.unmatchedCandidates).toMatchObject([{ userSceneId: rounded }]);
+  });
+
+  it('keeps collisions out of the exact log filter and shared attribution', async () => {
+    const { api, history, simple } = fake();
+    const left = (BigInt(Number.MAX_SAFE_INTEGER) + 1n).toString();
+    const right = (BigInt(left) + 1n).toString();
+    simple.auto_scene_info_list.push(
+      { scene_id: left, name: 'Primary' },
+      { scene_id: right, name: 'Other' },
+    );
+    const row = { ...sample('history').history[0], userSceneId: left, name: 'Other' };
+    history.mockResolvedValueOnce({ history: [row] });
+    const result = await api.history({ homeId: '1', since: 90, until: 110, sceneId: left });
+    expect(result.records).toEqual([]);
+    expect(result.unmatchedCandidates).toMatchObject([{ userSceneId: left }]);
+    expect(appHistoryAttributor(await api.list('1'))(row)).toMatchObject({
+      confirmedId: undefined,
+      candidateIds: [left, right],
+    });
+  });
+
+  it('distinguishes exact virtual action parameters from metadata and rejects partial definitions', async () => {
+    const { api, details } = fake();
+    const target = { did, siid: 2, aiid: 3, eiid: 4 };
+    const signal = 'virtual-signal';
+    const payload = details.scene_info_list[0].scene_action.actions[0].payload_json;
+    payload.uid = signal;
+    await expect(api.assertBridgeSignalAvailable('1', signal, target)).resolves.toBeUndefined();
+    payload.command = 'action';
+    payload.value = { did, siid: 2, aiid: 3, in: [{ piid: 1, value: signal }] };
+    await expect(api.assertBridgeSignalAvailable('1', signal, target)).rejects.toThrow(
+      /already uses/,
+    );
+    payload.did = 'another-device';
+    await expect(api.assertBridgeSignalAvailable('1', signal, target)).rejects.toThrow(
+      /incomplete/,
+    );
+    payload.did = did;
+
+    details.scene_info_list[0].scene_action.actions.push({});
+    await expect(api.assertBridgeSignalAvailable('1', 'fresh', target)).rejects.toThrow(
+      /incomplete/,
+    );
+    details.scene_info_list[0].scene_action.actions.pop();
+    details.scene_info_list.pop();
+    await expect(api.assertBridgeSignalAvailable('1', 'fresh', target)).rejects.toThrow(
+      /incomplete/,
+    );
+  });
+
+  it('keeps an unsafe exact match as a candidate when an older same-name rule could have been deleted', () => {
+    const id = (BigInt(Number.MAX_SAFE_INTEGER) + 1n).toString();
+    expect(
+      appHistoryAttributor([{ id, name: 'Same' }])({ userSceneId: id, name: 'Same' }),
+    ).toMatchObject({ confirmedId: undefined, candidateIds: [id] });
+  });
+
+  it('resumes a fixed paginated window and never rewinds to the original head', async () => {
+    const { api, history } = fake();
+    const { store } = memoryStudy();
+    const row = sample('history').history[0];
+    const times = Array.from({ length: 530 }, (_, index) => ({ ...row, time: 900 - index }));
+    history.mockImplementation(async (body) => ({
+      history: times.filter((row) => row.time <= Number(body.timestamp)).slice(0, 50),
+    }));
+    const plan = await planAppStudy(api, store, {
+      homeId: '1',
+      since: 300,
+      until: 900,
+      timeZone: 'Asia/Shanghai',
+      excludedRoomIds: [],
+      excludedDeviceIds: [],
+    });
+    expect(await collectAppStudy(api, store, plan.planId, [], 900)).toMatchObject({
+      added: 491,
+      gaps: [expect.objectContaining({ reason: 'page-limit' })],
+    });
+    expect(await collectAppStudy(api, store, plan.planId, [], 900)).toMatchObject({
+      added: 39,
+      gaps: [],
+    });
+    expect(history.mock.calls[10]?.[0].timestamp).toBe(410);
+    expect(await readAppStudyProfile(store)).toMatchObject({
+      coverage: 'bounded',
+      observedExecutions: [{ count: 530 }],
+    });
+    expect(await collectAppStudy(api, store, plan.planId, [], 900)).toMatchObject({ added: 0 });
+  });
+
+  it('does not persist excluded scene configuration or out-of-scope action details', async () => {
+    const { api, simple, details, history } = fake();
+    const { store, journal } = memoryStudy();
+    simple.auto_scene_info_list.push({ scene_id: '3', name: 'EXCLUDED_CONFIGURATION' });
+    details.scene_info_list.push({
+      scene_id: '3',
+      name: 'EXCLUDED_CONFIGURATION',
+      scene_action: { actions: [{ payload_json: { did: 'excluded-device' }, type: 0 }] },
+    });
+    details.scene_info_list[1].scene_trigger = {
+      triggers: [
+        {
+          src: 'device',
+          key: 'prop.2.1',
+          extra_json: { vendor: { did: 'excluded-device' } },
+        },
+      ],
+    };
+    const row = sample('history').history[0];
+    history.mockResolvedValueOnce({
+      history: [
+        {
+          ...row,
+          userSceneId: '3',
+          name: 'EXCLUDED_CONFIGURATION',
+          msg: [
+            { target: did, error: 0 },
+            { target: 'excluded-device', targetDesc: 'EXCLUDED_ACTION' },
+          ],
+        },
+      ],
+    });
+    const plan = await planAppStudy(api, store, {
+      homeId: '1',
+      since: 90,
+      until: 110,
+      timeZone: 'Asia/Shanghai',
+      deviceIds: [did],
+      excludedRoomIds: [],
+      excludedDeviceIds: [],
+    });
+    journal.push({
+      kind: 'execution',
+      fingerprint: 'legacy',
+      entry: {
+        ...row,
+        userSceneId: '3',
+        name: 'EXCLUDED_CONFIGURATION',
+      },
+    });
+    await collectAppStudy(api, store, plan.planId, [], 110);
+    expect(JSON.stringify(await store.readState())).not.toContain('EXCLUDED_CONFIGURATION');
+    expect(JSON.stringify(journal)).not.toMatch(/EXCLUDED_|excluded-device/);
+    expect(await readAppStudyProfile(store)).toMatchObject({
+      configurationCoverage: { outside: 2 },
+      observedExecutions: [{ knownDefinition: false, count: 1 }],
+    });
   });
 
   it('previews a timer, blocks a changed plan, and snapshots before one disabled write', async () => {
@@ -336,24 +603,7 @@ describe('Mi Home App workflows', () => {
 
   it('collects an independent App profile, keeps evidence separate, and resumes without duplication', async () => {
     const { api } = fake();
-    let state: unknown;
-    const journal: unknown[] = [];
-    const readState = async <T = unknown>() => state as T | undefined;
-    const tx: HabitLearningStudyTransaction = {
-      readState,
-      async writeState(value) {
-        state = value;
-      },
-      async appendJournal(rows) {
-        journal.push(...rows);
-        return { records: rows.length, bytes: 0 };
-      },
-    };
-    const store = {
-      readState,
-      readJournal: async <T = unknown>() => journal as T[],
-      withLock: async <T>(run: (tx: HabitLearningStudyTransaction) => Promise<T>) => run(tx),
-    };
+    const { store } = memoryStudy();
     const plan = await planAppStudy(api, store, {
       homeId: '1',
       since: 90,

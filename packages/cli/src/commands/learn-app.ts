@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { execFile } from 'node:child_process';
 import { lstat, realpath } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import {
   ConfigError,
@@ -36,27 +36,43 @@ export async function privateAppStudyStore(path: string) {
   const location = join(existing, ...tail);
   if (location !== absolute)
     throw new ConfigError('App study paths must use a real, non-symlink location');
+  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' };
+  for (const name of [
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_COMMON_DIR',
+    'GIT_INDEX_FILE',
+    'GIT_PREFIX',
+  ]) {
+    delete env[name];
+  }
+  const execute = (directory: string, args: string[]) =>
+    git('git', ['-C', directory, ...args], { env });
   let root: string | undefined;
   try {
-    root = (
-      await git('git', ['-C', dirname(location), 'rev-parse', '--show-toplevel'])
-    ).stdout.trim();
+    root = (await execute(existing, ['rev-parse', '--show-toplevel'])).stdout.trim();
   } catch (error) {
-    if ((error as { code?: unknown }).code !== 128) throw error;
-    try {
-      root = (await git('git', ['-C', existing, 'rev-parse', '--show-toplevel'])).stdout.trim();
-    } catch (nested) {
-      if ((nested as { code?: unknown }).code !== 128) throw nested;
+    const failure = error as { code?: unknown; stderr?: string };
+    if (failure.code !== 128 || !/^fatal: not a git repository\b/m.test(failure.stderr ?? '')) {
+      throw new ConfigError('Unable to verify whether the App study directory is Git-exposed');
     }
   }
   if (root) {
-    const tracked = await git('git', ['-C', root, 'ls-files', '--', location]);
+    const tracked = await execute(root, ['ls-files', '--', location]);
     if (tracked.stdout.trim())
       throw new ConfigError('App study directory contains Git-tracked data');
-    try {
-      await git('git', ['-C', root, 'check-ignore', '-q', '--', location]);
-    } catch {
-      throw new ConfigError('App study directory must be outside Git or ignored');
+    const paths = [
+      `${location}${sep}`,
+      ...['state.json', 'journal.ndjson', '.writer.lock'].map((name) => join(location, name)),
+    ];
+    for (const path of paths) {
+      try {
+        await execute(root, ['check-ignore', '--no-index', '-q', '--', path]);
+      } catch {
+        throw new ConfigError(
+          'App study directory must be outside Git or its private files ignored',
+        );
+      }
     }
   }
   return new HabitLearningStudyStore({ path: location });

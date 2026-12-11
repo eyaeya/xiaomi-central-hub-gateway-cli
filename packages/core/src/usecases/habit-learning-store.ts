@@ -37,6 +37,7 @@ export interface HabitLearningJournalAppendResult {
 export interface HabitLearningStudyTransaction {
   readState<T = unknown>(): Promise<T | undefined>;
   writeState(state: unknown): Promise<void>;
+  replaceJournal(records: readonly Readonly<Record<string, unknown>>[]): Promise<void>;
   appendJournal(
     records: readonly Readonly<Record<string, unknown>>[],
   ): Promise<HabitLearningJournalAppendResult>;
@@ -167,6 +168,12 @@ export class HabitLearningStudyStore {
     const transaction: HabitLearningStudyTransaction = Object.freeze({
       readState: <Value = unknown>() => this.readStateUnlocked<Value>(),
       writeState: (state: unknown) => this.writeStateUnlocked(state),
+      replaceJournal: (records: readonly Readonly<Record<string, unknown>>[]) =>
+        this.replacePrivateFile(
+          this.paths.journal,
+          records.map(serializeJournalRecord).join(''),
+          'habit-learning journal',
+        ),
       appendJournal: (records: readonly Readonly<Record<string, unknown>>[]) =>
         this.appendJournalUnlocked(records),
     });
@@ -191,12 +198,15 @@ export class HabitLearningStudyStore {
   }
 
   private async writeStateUnlocked(state: unknown): Promise<void> {
-    const serialized = serializeState(state);
-    await assertRegularFileOrMissing(this.paths.state, 'habit-learning state');
+    await this.replacePrivateFile(this.paths.state, serializeState(state), 'habit-learning state');
+  }
+
+  private async replacePrivateFile(path: string, serialized: string, label: string): Promise<void> {
+    await assertRegularFileOrMissing(path, label);
 
     const temporaryPath = join(
       this.paths.study,
-      `.${basename(this.paths.state)}.${process.pid}.${randomUUID()}.tmp`,
+      `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`,
     );
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
 
@@ -211,8 +221,8 @@ export class HabitLearningStudyStore {
       // Reject an existing symlink/non-file even though rename would replace a
       // symlink rather than follow it. Refusal keeps the storage contract
       // explicit and exposes tampering to the caller.
-      await assertRegularFileOrMissing(this.paths.state, 'habit-learning state');
-      await fs.rename(temporaryPath, this.paths.state);
+      await assertRegularFileOrMissing(path, label);
+      await fs.rename(temporaryPath, path);
       await syncDirectory(this.paths.study);
     } finally {
       await handle?.close().catch(() => {});

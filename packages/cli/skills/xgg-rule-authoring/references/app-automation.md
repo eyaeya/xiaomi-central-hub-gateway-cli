@@ -58,7 +58,7 @@ xgg learn app collect --study-dir <PRIVATE_PATH> --plan-id <REVIEWED_ID>
 xgg learn app profile --study-dir <PRIVATE_PATH>
 ```
 
-先让用户核对时间窗和设备范围。可用 `--device`、`--exclude-device`、`--exclude-room` 管理范围。采集重叠边界会去重，页面饱和和权限错误进缺口。解读时区分配置意图、规则执行记录与用户澄清。定时规则反复运行不会自行证明人的生活习惯。可用 `--clarifications <FILE>` 输入用户确认的 JSON 数组，每项有秒级 `time`、`statement` 和可选 `sceneId`。目录设为 Git 忽略或置于工作树外。已有极客版画像可通过 `learn profile --app-study-dir <PRIVATE_PATH> --app-gateway-did <DID>` 合并同家庭的 App 补充证据，极客版既有证据门槛保持适用。
+先让用户核对时间窗和设备范围。可用 `--device`、`--exclude-device`、`--exclude-room` 管理范围。采集重叠边界会去重，达到页数限额后用同一计划继续采集，命令会按设备批次接续未读页。页面饱和和权限错误进缺口。画像只收录能确认落在已审阅设备范围内的配置与动作明细。解读时区分配置意图、规则执行记录与用户澄清。定时规则反复运行不会自行证明人的生活习惯。可用 `--clarifications <FILE>` 输入用户确认的 JSON 数组，每项有秒级 `time`、`statement` 和可选 `sceneId`。目录设为 Git 忽略或置于工作树外。已有极客版画像可通过 `learn profile --app-study-dir <PRIVATE_PATH> --app-gateway-did <DID>` 合并同家庭的 App 补充证据，极客版既有证据门槛保持适用。
 
 ## 双侧单向联动
 
@@ -67,6 +67,6 @@ xgg automation bridge plan --home-id <HOME_ID> --gateway-did <GATEWAY_DID> \
   --device <VIRTUAL_DID> --direction app-to-gateway --signal <UNIQUE_TEXT>
 ```
 
-先检视计划给出的 App 卡片、目标极客版设备、方向和完整信号值。App → 极客版通过 App 发送卡和极客版事件参数精确相等过滤。极客版 → App 通过极客版发送动作和 App 接收卡。建节点时 `--device-action emit-virtual-event` 搭配计划返回的 `--device-siid`。每条链用独立信号，同一信号不能在同一链路被重新发送。
+先检视计划给出的 App 卡片、目标极客版设备、方向和完整信号值。App → 极客版通过 App 发送卡和极客版事件参数精确相等过滤。极客版 → App 通过极客版发送动作和 App 接收卡。建节点时 `--device-action emit-virtual-event` 搭配计划返回的 `--device-siid`。每条链用独立信号，同一信号不能在同一链路被重新发送。若 CLI 无法完整检查 App 定义，先按错误提示定位查重缺口，再继续配置。
 
 让用户确认两侧计划。先写关闭的接收规则，再写关闭的发送规则。逐侧读回并确认后，先启用接收端，再按授权启用发送端。分别验证匹配信号、不匹配信号和接收端停用时的结果。中途失败时列出已创建的两侧 ID 与启停状态，恢复前先读回。计划的 `runtimeVerified: false` 只说明静态能力和构图预案。实际联动需要一次可控触发和对应侧运行日志。

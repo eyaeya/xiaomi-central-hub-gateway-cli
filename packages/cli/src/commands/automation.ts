@@ -5,6 +5,7 @@ import {
   DeviceSpecSchema,
   XggError,
   appCatalogue,
+  appHistoryAttributor,
   asObject,
   createStore,
   describeAppCards,
@@ -12,7 +13,6 @@ import {
   factualHash,
   fetchRuleLogs,
   getRule,
-  isPossibleAppHistoryMatch,
   listDevices,
   listRules,
   readCloudGatewayUrl,
@@ -137,7 +137,8 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
   const [app, hub] = await Promise.all([
     (async () => {
       try {
-        const rows = (await api.views(opts.homeId)).filter(select);
+        const scenes = await api.views(opts.homeId);
+        const rows = scenes.filter(select);
         const log =
           since === undefined
             ? null
@@ -150,6 +151,11 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
                 })
                 .catch((error) => ({ issue: codeOf(error) }));
         const ids = new Set(rows.map((row) => row.id));
+        const attribute = appHistoryAttributor(scenes);
+        const matched =
+          log && 'records' in log
+            ? log.records.map((record) => ({ record, ...attribute(record) }))
+            : [];
         return {
           source: 'app',
           available: true,
@@ -158,12 +164,12 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
             log && 'records' in log
               ? {
                   ...log,
-                  records: log.records.filter((log) => ids.has(log.userSceneId)),
-                  unmatchedCandidates: log.records.filter(
-                    (record) =>
-                      !ids.has(record.userSceneId) &&
-                      rows.some((row) => isPossibleAppHistoryMatch(record, row)),
-                  ),
+                  records: matched
+                    .filter(({ confirmedId }) => confirmedId !== undefined && ids.has(confirmedId))
+                    .map(({ record }) => record),
+                  unmatchedCandidates: matched
+                    .filter(({ candidateIds }) => candidateIds.some((id) => ids.has(id)))
+                    .map(({ record }) => record),
                 }
               : log,
         };
@@ -243,10 +249,16 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
 }
 
 const urnName = (type: string) => type.split(':')[3] ?? '';
-function hasSignal(value: unknown, signal: string, depth = 0): boolean {
-  if (value === signal) return true;
-  if (depth >= 10 || !value || typeof value !== 'object') return false;
-  return Object.values(value).some((field) => hasSignal(field, signal, depth + 1));
+function hasSignal(value: unknown, signal: string): boolean {
+  const pending = [value];
+  while (pending.length) {
+    const entry = pending.pop();
+    if (entry === signal) return true;
+    if (entry && typeof entry === 'object') {
+      for (const field of Object.values(entry)) pending.push(field);
+    }
+  }
+  return false;
 }
 
 async function bridgePlan(api: AppAutomationClient, opts: Options) {
@@ -255,10 +267,9 @@ async function bridgePlan(api: AppAutomationClient, opts: Options) {
   const direction = opts.direction;
   if (!did || !direction || !signal || !signal.trim() || signal.length > 500)
     throw new ConfigError('A bridge signal must contain 1–500 characters');
-  const [catalogue, gateway, scenes] = await Promise.all([
+  const [catalogue, gateway] = await Promise.all([
     appCatalogue(api, opts.homeId, did),
     scopedGateway(api, opts),
-    api.views(opts.homeId),
   ]);
   const local = gateway.inventory[did];
   if (
@@ -311,9 +322,12 @@ async function bridgePlan(api: AppAutomationClient, opts: Options) {
       'The selected direction does not have unambiguous App and gateway card support',
     );
   }
-  if (scenes.some((scene) => hasSignal(scene.definition, signal))) {
-    throw new ConfigError('An App rule already uses this virtual signal; choose a fresh one');
-  }
+  await api.assertBridgeSignalAvailable(opts.homeId, signal, {
+    did,
+    siid: service.iid,
+    aiid: action.iid,
+    eiid: event.iid,
+  });
   const rules = await listRules(gateway.deps);
   if (rules.length > 100)
     throw new ConfigError('Too many gateway rules to rule out signal reuse in one bridge plan');
@@ -325,7 +339,7 @@ async function bridgePlan(api: AppAutomationClient, opts: Options) {
   const sendCard = send[0];
   const receiveCard = receive[0];
   const binding =
-    direction === 'app-to-gateway'
+    direction === 'app-to-gateway' && sendCard
       ? {
           appAction: { did, cardId: sendCard?.cardId ?? '', inputs: [signal] },
           gatewayReceiver: {
