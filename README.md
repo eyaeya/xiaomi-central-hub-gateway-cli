@@ -21,6 +21,10 @@
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。npm 包：[`@eyaeya/xgg-cli`](https://www.npmjs.com/package/@eyaeya/xgg-cli)、[`@eyaeya/xgg-core`](https://www.npmjs.com/package/@eyaeya/xgg-core)。
 
+## v3.3.1：Agent 操作指南
+
+Skill 入口现在直达[米极桥双向配置、App 与极客版虚拟事件联动](skills/xgg-rule-authoring/references/miji-bridge.md)。同时补充 App 自动化的选卡、JSON、预览和写入示例，以及纯局域网发现中枢和后续登录的步骤。
+
 ## v3.3.0：米家 App 自动化、独立画像与极客版联动
 
 - 查询 App 自动化、手动场景详情、执行日志和设备卡片。通过审核预览创建默认停用的规则，写入时重新校验引用和卡片。

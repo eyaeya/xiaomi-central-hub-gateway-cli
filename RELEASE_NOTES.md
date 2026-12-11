@@ -1,4 +1,12 @@
-# xgg v3.3.0 · 米家 App 自动化与极客版联动
+# xgg v3.3.1 · 米极桥与 App 自动化 Agent 指南
+
+- Skill 入口直接链接「米极桥」「创建米家 App 自动化」和「局域网发现」。
+- [米极桥](skills/xgg-rule-authoring/references/miji-bridge.md) 补全 App → 极客版、极客版 → App 两套构图、预览和联调示例。
+- [App 自动化](skills/xgg-rule-authoring/references/app-automation.md) 补全设备触发、状态条件、否则动作、生效时段和确认后的停用创建。局域网发现与后续登录可从 [中枢定位](skills/xgg-rule-authoring/references/gateway-discovery.md) 进入。
+
+升级后重新读取 `xgg-rule-authoring/SKILL.md`，已安装且可识别的 Skill 会随 CLI 自动同步。
+
+## v3.3.0 历史 · 米家 App 自动化与极客版联动
 
 - **App 自动化。** 新增列表、详情、手动场景引用展开、执行日志、卡片查询、预览创建和启停。创建默认停用，确认前重新核对卡片和手动场景定义，提交后读回配置。
 - **独立 App 画像。** 无中枢时可读取 App 执行历史并按已确认设备范围保存。日志按设备批次续采，超出安全整数范围的历史场景 ID 作为待核对候选。
@@ -218,10 +226,10 @@ v2.2.0 轮次的已有授权复用和**从新扫码到中枢的完整链路**均
 按 [README 安装流程](README.md#安装人类与-ai-agent) 安装 CLI，并用对应版本的 Git tag 安装完整 Skill，包含 `references/`。已有安装也要同步更新 Skill，不能只替换二进制。
 
 ```bash
-npm install -g @eyaeya/xgg-cli@3.3.0
+npm install -g @eyaeya/xgg-cli@3.3.1
 xgg --version
 xgg cloud --help
-npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.3.0 --global --all
+npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.3.1 --global --all
 ```
 
 Agent 仍须执行 README 的全局 Skill 发现验证，确认实际调用者能够加载该 Skill。源码开发则运行 `pnpm install`、`pnpm build`，通过 `node packages/cli/dist/cli.js` 调用当前 checkout，并用 `skills add .` 安装同一份指南。

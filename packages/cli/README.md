@@ -2,6 +2,10 @@
 
 米家云端设备控制与小米中枢网关极客版命令行工具。安装后提供 `xgg`：直接读写米家设备，自主取码登录中枢，读取设备/规则/变量，编辑自动化规则图、管理变量与备份、学习家庭习惯，并读取规则运行日志与 trace。
 
+## v3.3.1：Agent 操作指南
+
+Skill 入口现在直达[米极桥双向配置、App 与极客版虚拟事件联动](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.3.1/skills/xgg-rule-authoring/references/miji-bridge.md)。同时补充 App 自动化的选卡、JSON、预览和写入示例，以及纯局域网发现中枢和后续登录的步骤。
+
 ## v3.3.0：米家 App 自动化、独立画像与极客版联动
 
 - 查询 App 自动化、手动场景详情、执行日志和设备卡片。通过审核预览创建默认停用的规则，写入时重新校验引用和卡片。
