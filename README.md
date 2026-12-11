@@ -21,6 +21,12 @@
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。npm 包：[`@eyaeya/xgg-cli`](https://www.npmjs.com/package/@eyaeya/xgg-cli)、[`@eyaeya/xgg-core`](https://www.npmjs.com/package/@eyaeya/xgg-core)。
 
+## v3.3.0：米家 App 自动化、独立画像与极客版联动
+
+- 查询 App 自动化、手动场景详情、执行日志和设备卡片。通过审核预览创建默认停用的规则，写入时重新校验引用和卡片。
+- 支持 App 历史独立画像、跨 App 与极客版的目标推荐和排障，以及基于字符串虚拟事件的双向联动规划。
+- 新增极客版每日属性模板、米家设备改名和无云端授权的直连局域网发现。命令与验收流程随 `xgg-rule-authoring` Skill 一起安装。
+
 ## v3.2.3：修复米家扫码与规则列表
 
 `xgg cloud login --wait` 先发起长轮询再输出二维码，修复扫码确认页的 `70036`。未登录的小米账号浏览器会进入网页登录页。规则列表现在可以读取带 `ax`、`ay` 的画布设置，导出、写前快照和写回时也会保留扩展字段。CLI、Core 与完整 Skill 同步为 3.2.3。

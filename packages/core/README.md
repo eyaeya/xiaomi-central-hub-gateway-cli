@@ -16,7 +16,7 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.2.3 发布，修复云端扫码的浏览器跳转，并在规则图读取、导出和写回时保留扩展画布字段。v3.2.0 引入的离线灯光公式 SDK 持续可用。Agent Skill 自动同步属于配套 CLI 的安装管理能力，不会使 Core SDK 读写 Agent 目录。
+本包随 xgg v3.3.0 发布。新增米家 App 场景、自动化历史和卡片接口，以及独立 App 画像、局域网中枢发现和极客版每日规则模板。CLI 内的 Agent Skill 同步由配套 CLI 管理。
 
 ## 包内容
 
