@@ -373,12 +373,14 @@ describe('Mi Home App workflows', () => {
         [{ sceneId: '2', time: 100, statement: '用户说明' }],
         110,
       ),
-    ).toMatchObject({ added: 2 });
+    ).toMatchObject({ added: 3 });
     expect(await collectAppStudy(api, store, plan.planId, [], 110)).toMatchObject({ added: 0 });
     expect(await readAppStudyProfile(store)).toMatchObject({
       source: 'app',
       coverage: 'bounded',
-      observedExecutions: [{ sceneId: '2', knownDefinition: true, count: 1 }],
+      observedExecutions: [
+        { sceneId: '2', knownDefinition: true, count: 2, statusCounts: { success: 1, unknown: 1 } },
+      ],
       userClarifications: [{ statement: '用户说明' }],
     });
   });

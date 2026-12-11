@@ -32,6 +32,15 @@ describe('Mi Home App synthetic response contracts', () => {
     const raw = JSON.parse(readFileSync(new URL(`${name}-synthetic.json`, fixtures), 'utf8'));
     expect(schema.safeParse(raw).success).toBe(true);
   });
+  it('keeps an event execution when the cloud omits the top-level status', () => {
+    const raw = JSON.parse(readFileSync(new URL('history-synthetic.json', fixtures), 'utf8'));
+    const parsed = AppHistory.parse(raw);
+    expect(parsed.history[1]).toMatchObject({
+      status: 'unknown',
+      from: 'event',
+      msg: [{ error: 0 }],
+    });
+  });
   it('limits each device history response to the documented page size', () => {
     const { history } = JSON.parse(
       readFileSync(new URL('history-synthetic.json', fixtures), 'utf8'),

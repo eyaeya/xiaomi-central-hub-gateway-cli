@@ -343,7 +343,7 @@ async function bridgePlan(api: AppAutomationClient, opts: Options) {
             type: 'deviceOutput',
             siid: service.iid,
             aiid: action.iid,
-            action: 'virtual-service.emit-virtual-event',
+            action: urnName(action.type),
             params: { [urnName(actionParam.type)]: signal },
           },
         };

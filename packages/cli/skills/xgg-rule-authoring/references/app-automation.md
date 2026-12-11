@@ -67,6 +67,6 @@ xgg automation bridge plan --home-id <HOME_ID> --gateway-did <GATEWAY_DID> \
   --device <VIRTUAL_DID> --direction app-to-gateway --signal <UNIQUE_TEXT>
 ```
 
-先检视计划给出的 App 卡片、目标极客版设备、方向和完整信号值。App → 极客版通过 App 发送卡和极客版事件参数精确相等过滤。极客版 → App 通过极客版 `virtual-service.emit-virtual-event` 动作和 App 接收卡。每条链用独立信号，同一信号不能在同一链路被重新发送。
+先检视计划给出的 App 卡片、目标极客版设备、方向和完整信号值。App → 极客版通过 App 发送卡和极客版事件参数精确相等过滤。极客版 → App 通过极客版发送动作和 App 接收卡。建节点时 `--device-action emit-virtual-event` 搭配计划返回的 `--device-siid`。每条链用独立信号，同一信号不能在同一链路被重新发送。
 
 让用户确认两侧计划。先写关闭的接收规则，再写关闭的发送规则。逐侧读回并确认后，先启用接收端，再按授权启用发送端。分别验证匹配信号、不匹配信号和接收端停用时的结果。中途失败时列出已创建的两侧 ID 与启停状态，恢复前先读回。计划的 `runtimeVerified: false` 只说明静态能力和构图预案。实际联动需要一次可控触发和对应侧运行日志。

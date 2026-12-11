@@ -53,7 +53,7 @@ export const AppHistoryEntry = z.object({
   homeId: AppId,
   userSceneId: AppId,
   time: z.number().int().nonnegative(),
-  status: text,
+  status: text.optional().default('unknown'),
   from: text.optional(),
   actionType: text.optional(),
   sceneType: z.number().int().optional(),
