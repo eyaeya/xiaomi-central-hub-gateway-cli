@@ -10,6 +10,7 @@ import {
   createStore,
   describeAppCards,
   discoverAppGateways,
+  discoverLanGateways,
   factualHash,
   fetchRuleLogs,
   getRule,
@@ -46,21 +47,38 @@ function home(cmd: Command) {
 }
 const codeOf = (error: unknown) => (error instanceof XggError ? error.code : 'unavailable');
 export function attachGatewayDiscover(gateway: Command) {
-  home(gateway.command('discover'))
+  gateway
+    .command('discover')
+    .option('--home-id <id>', 'Mi Home household for cloud-assisted discovery')
     .description('Find possible Geek Edition gateways without starting sessions')
     .option('--gateway-did <did>', 'check one device in this home')
     .option('--lan-cidr <net>', 'explicit directly connected private IPv4 /24–/30')
     .option('--port <port...>', 'management ports to verify inside the selected LAN')
     .action(
       wrap('cloud.gateway.discover', async (_flags, cmd: Command) => {
-        const opts = cmd.optsWithGlobals<Options>();
+        const opts = cmd.optsWithGlobals<Omit<Options, 'homeId'> & { homeId?: string }>();
         if (opts.port && !opts.lanCidr) throw new ConfigError('--port requires --lan-cidr');
-        const result = await discoverAppGateways(appClient(cmd), {
-          homeId: opts.homeId,
-          ...(opts.gatewayDid && { gatewayDid: opts.gatewayDid }),
-          ...(opts.lanCidr && { lanCidr: opts.lanCidr }),
-          ...(opts.port && { ports: opts.port.map((raw) => positiveInteger(raw, '--port')) }),
-        });
+        if (opts.gatewayDid && !opts.homeId)
+          throw new ConfigError('--gateway-did requires --home-id');
+        const ports = opts.port?.map((raw) => positiveInteger(raw, '--port'));
+        const portOptions = ports ? { ports } : {};
+        let result:
+          | Awaited<ReturnType<typeof discoverAppGateways>>
+          | Awaited<ReturnType<typeof discoverLanGateways>>;
+        if (opts.homeId) {
+          result = await discoverAppGateways(appClient(cmd), {
+            homeId: opts.homeId,
+            ...(opts.gatewayDid && { gatewayDid: opts.gatewayDid }),
+            ...(opts.lanCidr && { lanCidr: opts.lanCidr }),
+            ...portOptions,
+          });
+        } else if (opts.lanCidr) {
+          result = await discoverLanGateways({ cidr: opts.lanCidr, ...portOptions });
+        } else {
+          throw new ConfigError(
+            'Provide --home-id for Mi Home discovery or --lan-cidr for local discovery',
+          );
+        }
         emit({ ok: true, ...result }, { pretty: opts.pretty === true });
       }),
     );

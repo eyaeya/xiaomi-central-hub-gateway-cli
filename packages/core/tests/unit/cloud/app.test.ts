@@ -10,6 +10,8 @@ import {
   collectAppStudy,
   describeAppCards,
   directLanHosts,
+  discoverAppGateways,
+  discoverLanGateways,
   planAppStudy,
   prepareAppScene,
   readAppStudyProfile,
@@ -599,6 +601,68 @@ describe('Mi Home App workflows', () => {
     } as const;
     expect(directLanHosts(`${host(0, 0)}/30`, { lan: [local] })).toEqual([host(0, 2)]);
     expect(() => directLanHosts(`${host(10, 0)}/24`, { lan: [local] })).toThrow(/outside/);
+  });
+
+  it('discovers locally without a cloud client and rechecks an unverified cloud address', async () => {
+    const address = (last: number) => [192, 168, 0, last].join('.');
+    const network = `${address(0)}/30`;
+    const interfaces = {
+      lan: [
+        {
+          address: address(1),
+          cidr: network,
+          internal: false,
+          family: 'IPv4' as const,
+          mac: '',
+          netmask: [255, 255, 255, 252].join('.'),
+        },
+      ],
+    };
+    const candidate = `http://${address(2)}:8086`;
+    const page = () =>
+      new Response('<head><title>米家自动化极客版</title></head>', {
+        headers: { 'content-type': 'text/html', 'x-mijia-geek-version': '1.0' },
+      });
+    const localFetch = vi.fn<typeof fetch>(async () => page());
+    const local = await discoverLanGateways(
+      { cidr: network, ports: [8086] },
+      localFetch,
+      interfaces,
+    );
+    expect(local).toEqual({
+      state: 'verified',
+      limited: true,
+      candidates: [{ baseUrl: candidate, source: 'lan', verified: true }],
+    });
+    const { api, request } = fake();
+    const original = request.getMockImplementation();
+    if (!original) throw new Error('Missing fake implementation');
+    request.mockImplementation((path, body, options) =>
+      path.startsWith('/home/rpc/')
+        ? Promise.resolve({ url: candidate })
+        : original(path, body, options),
+    );
+    const retry = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('pending', { status: 503 }))
+      .mockImplementation(async () => page());
+    expect(
+      await discoverAppGateways(
+        api,
+        {
+          homeId: '1',
+          gatewayDid: did,
+          lanCidr: network,
+          ports: [8086],
+        },
+        retry,
+        interfaces,
+      ),
+    ).toMatchObject({
+      state: 'verified',
+      candidates: [{ source: 'mijia-cloud', did, verified: true, verifiedByLan: true }],
+    });
+    expect(retry).toHaveBeenCalledTimes(2);
   });
 
   it('collects an independent App profile, keeps evidence separate, and resumes without duplication', async () => {

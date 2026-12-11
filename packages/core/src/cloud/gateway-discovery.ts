@@ -108,18 +108,79 @@ export interface GatewayDiscoveryEntry {
   baseUrl?: string;
   verified: boolean;
   issue?: string;
+  verifiedByLan?: true;
 }
 export interface GatewayDiscovery {
   homeId: string;
-  state: 'verified' | 'multiple' | 'unverified' | 'not-found';
+  state: DiscoveryState;
   candidates: GatewayDiscoveryEntry[];
   limited: boolean;
+}
+
+type DiscoveryState = 'verified' | 'multiple' | 'unverified' | 'not-found';
+
+function discoveryState(
+  candidates: readonly GatewayDiscoveryEntry[],
+  limitedCloud = false,
+): DiscoveryState {
+  const verified = candidates.filter((entry) => entry.verified).length;
+  if (verified > 1) return 'multiple';
+  if (verified) return 'verified';
+  return candidates.length || limitedCloud ? 'unverified' : 'not-found';
+}
+
+async function probeLanGateways(
+  cidr: string,
+  ports: number[] | undefined,
+  fetcher: typeof fetch,
+  verifiedOrigins: ReadonlySet<string | undefined>,
+  interfaces: ReturnType<typeof networkInterfaces>,
+) {
+  const selectedPorts = [...new Set(ports ?? [80, 8086])];
+  if (
+    !selectedPorts.length ||
+    selectedPorts.length > 4 ||
+    selectedPorts.some((port) => !Number.isInteger(port) || port < 1 || port > 65535)
+  ) {
+    throw new ConfigError('Specify one to four valid LAN management ports');
+  }
+  const queue = directLanHosts(cidr, interfaces)
+    .flatMap((ip) => selectedPorts.map((port) => new URL(`http://${ip}:${port}`).origin))
+    .filter((baseUrl) => !verifiedOrigins.has(baseUrl));
+  const matches = new Set<string>();
+  let index = 0;
+  await Promise.all(
+    Array.from({ length: 16 }, async () => {
+      for (;;) {
+        const baseUrl = queue[index++];
+        if (!baseUrl) return;
+        if (await isGeekPage(baseUrl, fetcher)) matches.add(baseUrl);
+      }
+    }),
+  );
+  return queue.filter((baseUrl) => matches.has(baseUrl));
+}
+
+/** Local page discovery only. No cloud authentication or household binding. */
+export async function discoverLanGateways(
+  input: { cidr: string; ports?: number[] },
+  fetcher: typeof fetch = fetch,
+  interfaces = networkInterfaces(),
+) {
+  const matches = await probeLanGateways(input.cidr, input.ports, fetcher, new Set(), interfaces);
+  const candidates: GatewayDiscoveryEntry[] = matches.map((baseUrl) => ({
+    baseUrl,
+    source: 'lan',
+    verified: true,
+  }));
+  return { state: discoveryState(candidates), candidates, limited: true };
 }
 
 export async function discoverAppGateways(
   api: AppAutomationClient,
   input: { homeId: string; gatewayDid?: string; lanCidr?: string; ports?: number[] },
   fetcher: typeof fetch = fetch,
+  interfaces = networkInterfaces(),
 ): Promise<GatewayDiscovery> {
   const devices = await api.devices.listDevices(input.homeId);
   const selected = input.gatewayDid
@@ -148,43 +209,27 @@ export async function discoverAppGateways(
     }),
   );
   if (input.lanCidr) {
-    const ports = [...new Set(input.ports ?? [80, 8086])];
-    if (
-      !ports.length ||
-      ports.length > 4 ||
-      ports.some((port) => !Number.isInteger(port) || port < 1 || port > 65535)
-    ) {
-      throw new ConfigError('Specify one to four valid LAN management ports');
-    }
-    const hosts = directLanHosts(input.lanCidr);
-    const known = new Set(candidates.map((entry) => entry.baseUrl));
-    const queue = hosts
-      .flatMap((ip) => ports.map((port) => new URL(`http://${ip}:${port}`).origin))
-      .filter((baseUrl) => !known.has(baseUrl));
-    let index = 0;
-    await Promise.all(
-      Array.from({ length: 16 }, async () => {
-        for (let at = index++; at < queue.length; at = index++) {
-          const baseUrl = queue[at];
-          if (!baseUrl) break;
-          if (await isGeekPage(baseUrl, fetcher))
-            candidates.push({ baseUrl, source: 'lan', verified: true });
-        }
-      }),
+    const verifiedOrigins = new Set(
+      candidates.filter((entry) => entry.verified).map((entry) => entry.baseUrl),
     );
+    for (const baseUrl of await probeLanGateways(
+      input.lanCidr,
+      input.ports,
+      fetcher,
+      verifiedOrigins,
+      interfaces,
+    )) {
+      const linked = candidates.filter((entry) => entry.baseUrl === baseUrl);
+      if (!linked.length) candidates.push({ baseUrl, source: 'lan', verified: true });
+      for (const entry of linked) {
+        entry.verified = true;
+        entry.verifiedByLan = true;
+      }
+    }
   }
-  const verified = candidates.filter((entry) => entry.verified);
-  const state =
-    verified.length > 1
-      ? 'multiple'
-      : verified.length === 1
-        ? 'verified'
-        : candidates.length || selected.length > 16
-          ? 'unverified'
-          : 'not-found';
   return {
     homeId: input.homeId,
-    state,
+    state: discoveryState(candidates, selected.length > 16),
     candidates,
     limited: selected.length > 16 || Boolean(input.lanCidr),
   };

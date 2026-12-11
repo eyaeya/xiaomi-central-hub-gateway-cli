@@ -8,9 +8,10 @@
 xgg automation recommend --home-id <HOME_ID>
 xgg automation recommend --home-id <HOME_ID> --target app
 xgg cloud gateway discover --home-id <HOME_ID>
+xgg cloud gateway discover --lan-cidr <DIRECT_PRIVATE_IPV4_CIDR> --port <MANAGEMENT_PORT>
 ```
 
-有已验证的极客版时默认推荐极客版，家庭中未发现候选时推荐 App。检测不完整时说明当前证据，询问用户要选哪一侧。用户指定目标后沿用其选择。首次写入前说明家庭、目标侧、触发、动作和启用状态，请用户确认一次。极客版登录遵循 [网关定位](gateway-discovery.md)，App 规则直接用米家授权。多网关时用户选定 DID 和地址。只有用户明确选择局域网探查范围时使用 `discover --lan-cidr <CIDR>`。
+有已验证的极客版时默认推荐极客版，家庭中未发现候选时推荐 App。检测不完整时说明当前证据，询问用户要选哪一侧。用户指定目标后沿用其选择。首次写入前说明家庭、目标侧、触发、动作和启用状态，请用户确认一次。极客版登录遵循 [网关定位](gateway-discovery.md)，App 规则直接用米家授权。多网关时用户选定 DID 和地址。只有用户明确选择局域网探查范围时使用 `discover --lan-cidr <CIDR>`。云端取址或授权不可用时可仅传网段，结果只证明可访问的极客版网页，继续操作前仍需确认目标设备。
 
 ## 读取与排障
 
