@@ -60,3 +60,5 @@ replayed. Without either bound, following continues until Ctrl-C or error.
 ```bash
 xgg rule logs <RULE_ID> --follow --json --duration-ms 30000 --max-events 20
 ```
+
+日志中前缀使用竖线分隔，最后一段是完整载荷。规则描述、节点信息、连线值和错误文本中的竖线保留原样。脱敏契约测试覆盖四种行。

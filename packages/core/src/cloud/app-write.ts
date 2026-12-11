@@ -12,6 +12,7 @@ import {
   APP_SCENE_SERVICE,
   APP_SCENE_VERSION,
   type AppAutomationClient,
+  type AppManualSceneReview,
   type AppSceneView,
   type JsonObject,
   factualHash,
@@ -33,6 +34,7 @@ type ScenePlan = {
   name: string;
   enabled: false;
   definition: JsonObject;
+  referencedScenes: AppManualSceneReview[];
   body: JsonObject;
 };
 function invalid(message: string): never {
@@ -129,11 +131,15 @@ export async function prepareAppScene(
   } catch {
     invalid('Invalid IANA time zone');
   }
-  const [home, scenes] = await Promise.all([client.home(homeId), client.list(homeId)]);
+  const home = await client.home(homeId);
   const triggerRefs =
     args.trigger === undefined ? [] : Array.isArray(args.trigger) ? args.trigger : [args.trigger];
   const refs = [...args.actions, ...(args.elseActions ?? []), ...conditionRefs, ...triggerRefs];
   const ids = [...new Set(refs.flatMap((ref) => ('did' in ref ? [ref.did] : [])))];
+  const referencedScenes = await client.reviewManualScenes(
+    homeId,
+    refs.flatMap((ref) => ('sceneId' in ref ? [ref.sceneId] : [])),
+  );
   const catalogues = new Map<string, AppCatalogue>();
   for (const did of ids) catalogues.set(did, await appCatalogue(client, homeId, did));
   const catalogue = (did: string) =>
@@ -144,7 +150,7 @@ export async function prepareAppScene(
       const order = index + 1;
       if (!('sceneId' in ref))
         return wireAppAction(catalogue(ref.did), ref, order, String(home.uid));
-      const scene = scenes.find((s) => s.kind === 'manual' && s.id === ref.sceneId);
+      const scene = referencedScenes.find((s) => s.id === ref.sceneId);
       if (!scene) invalid('Referenced manual scene does not belong to this home');
       return {
         group_id: 0,
@@ -217,12 +223,21 @@ export async function prepareAppScene(
     kind,
     name: args.name,
     enabled: false,
-    planId: factualHash({ kind, body }),
+    planId: factualHash({
+      kind,
+      body,
+      ...(referencedScenes.length && { referencedScenes: sceneFingerprints(referencedScenes) }),
+    }),
     definition: Object.fromEntries(
       Object.entries(definition).map(([key, value]) => [key, projectBehavior(value, new Set())]),
     ),
+    referencedScenes,
     body,
   };
+}
+
+function sceneFingerprints(scenes: readonly AppManualSceneReview[]) {
+  return scenes.map(({ id, name, definitionFingerprint }) => ({ id, name, definitionFingerprint }));
 }
 
 export function appPlanPreview(plan: ScenePlan) {
@@ -257,6 +272,18 @@ export async function applyAppScene(
   const existing = (await client.list(plan.homeId)).filter((scene) => scene.name === plan.name);
   if (existing.length)
     invalid('A scene already has this name in the selected home; inspect it before repeating');
+  if (plan.referencedScenes.length) {
+    const current = await client.reviewManualScenes(
+      plan.homeId,
+      plan.referencedScenes.map((scene) => scene.id),
+    );
+    if (
+      factualHash(sceneFingerprints(current)) !==
+      factualHash(sceneFingerprints(plan.referencedScenes))
+    ) {
+      invalid('A referenced manual scene changed; review another dry run');
+    }
+  }
   const target = { homeId: plan.homeId, name: plan.name, kind: plan.kind };
   const snapshot = await prewrite({
     operation: 'app.scene.create',

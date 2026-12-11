@@ -195,6 +195,28 @@ export interface AppSceneView extends AppSceneSummary {
   }[];
 }
 
+export interface AppManualSceneReview {
+  id: string;
+  name: string;
+  definition: JsonObject;
+  definitionFingerprint: string;
+}
+
+function canonicalSection(value: unknown, depth = 0): unknown {
+  if (depth > 32) throw new ConfigError('App manual scene definition is too deeply nested', domain);
+  if (Array.isArray(value)) return value.map((item) => canonicalSection(item, depth + 1));
+  const row = asObject(value);
+  if (!row) return value;
+  return Object.fromEntries(
+    Object.keys(row)
+      .sort()
+      .map((key) => [
+        key,
+        canonicalSection(key.endsWith('_json') ? decodeSection(row[key]) : row[key], depth + 1),
+      ]),
+  );
+}
+
 type AppHistoryRow = ReturnType<typeof AppHistoryEntry.parse>;
 export type AppHistoryRecord = AppHistoryRow & { fingerprint: string };
 type HistoryScene = Pick<AppSceneSummary, 'id' | 'name'>;
@@ -408,7 +430,10 @@ export class AppAutomationClient {
           references.push({ id: target, status: 'resolved', name: ref.name, deviceIds: devices });
         } else if (typeof did === 'string' || typeof did === 'number') {
           localDevices.add(String(did));
-        } else {
+        } else if (
+          (action.type !== 1 && action.type !== '1') ||
+          !Number.isFinite(payload?.delay_time)
+        ) {
           issues.add('unrecognized-action');
         }
       }
@@ -440,6 +465,60 @@ export class AppAutomationClient {
   async views(homeId: string) {
     const index = await this.index(homeId);
     return index.scenes.map((scene) => this.describe(scene, index));
+  }
+
+  async reviewManualScenes(
+    homeId: string,
+    ids: readonly string[],
+  ): Promise<AppManualSceneReview[]> {
+    if (!ids.length) return [];
+    const index = await this.index(homeId);
+    const dependencyIds = new Set<string>();
+    const incomplete = () =>
+      new ConfigError(
+        'Referenced manual scene definition is incomplete; view it before creating the scene',
+        domain,
+      );
+    for (const id of new Set(ids)) {
+      const scene = index.byId.get(id);
+      if (!scene || scene.kind !== 'manual') {
+        throw new ConfigError('Referenced manual scene does not belong to this home', domain);
+      }
+      const view = this.describe(scene, index);
+      if (view.issues.length || view.references.some((ref) => ref.status !== 'resolved'))
+        throw incomplete();
+      dependencyIds.add(id);
+      for (const ref of view.references) dependencyIds.add(ref.id);
+    }
+    if (dependencyIds.size > 256) throw incomplete();
+    return [...dependencyIds].sort().map((id) => {
+      const scene = index.byId.get(id);
+      const row = index.details.get(id);
+      if (!scene || !row) throw incomplete();
+      const issues = new Set<string>();
+      const definition: JsonObject = {};
+      const wire: JsonObject = {};
+      for (const key of sectionKeys) {
+        if (row[key] == null || row[key] === '') continue;
+        try {
+          const section = decodeSection(row[key]);
+          wire[key] = canonicalSection(section);
+          definition[key] = projectBehavior(section, issues);
+        } catch {
+          throw incomplete();
+        }
+      }
+      const actions = asObject(definition.scene_action)?.actions;
+      if (
+        issues.size ||
+        !Array.isArray(actions) ||
+        !actions.length ||
+        actions.some((action) => !asObject(action))
+      ) {
+        throw incomplete();
+      }
+      return { id, name: scene.name, definition, definitionFingerprint: factualHash(wire) };
+    });
   }
 
   async assertBridgeSignalAvailable(

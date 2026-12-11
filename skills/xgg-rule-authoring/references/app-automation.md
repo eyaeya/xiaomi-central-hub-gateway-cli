@@ -46,7 +46,7 @@ xgg cloud automation create --home-id <HOME_ID> --body ./automation.json --apply
 xgg cloud automation view <ID> --home-id <HOME_ID>
 ```
 
-预览成功后让用户核对范围和动作。应用后检查 `enabled: false` 和 `definitionConfirmed`，配置证据完整并取得启用授权后才运行 `cloud automation enable <ID> --home-id <HOME_ID> --snapshots-dir ./snapshots`。写入结果未知时先读同家庭清单和详情。快照和配置确认均不替代执行日志。改名使用 `cloud device rename --home-id <HOME_ID> --did <DID> --name <NEW_NAME> --snapshots-dir ./snapshots`，确认从设备清单读回新名称。
+预览成功后让用户核对范围和动作。引用手动场景时，连同预览的 `referencedScenes` 一起审阅。应用前 CLI 会核对引用场景是否变化，变化时重新预览并确认。应用后检查 `enabled: false` 和 `definitionConfirmed`，配置证据完整并取得启用授权后才运行 `cloud automation enable <ID> --home-id <HOME_ID> --snapshots-dir ./snapshots`。写入结果未知时先读同家庭清单和详情。快照和配置确认均不替代执行日志。改名使用 `cloud device rename --home-id <HOME_ID> --did <DID> --name <NEW_NAME> --snapshots-dir ./snapshots`，确认从设备清单读回新名称。
 
 极客版简易每日定时可以使用 `xgg rule template daily-property --body ./timer.json --base-url <URL> --dry-run`。文件包含 `id`、`name`、`at`、`actions`，每项动作为 `{"did":"<DID>","property":"on","siid":2,"value":false}`。用户确认后以 `--apply --confirm-plan-id <REVIEWED_ID>` 和快照目录保存关闭规则，再按 [极客版验收](operations.md) 校验和启用。
 

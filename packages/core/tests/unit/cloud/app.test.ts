@@ -6,6 +6,7 @@ import {
   NotConfirmedError,
   appCatalogue,
   appHistoryAttributor,
+  appPlanPreview,
   applyAppScene,
   collectAppStudy,
   describeAppCards,
@@ -449,6 +450,45 @@ describe('Mi Home App workflows', () => {
     await expect(applyAppScene(api, plan, plan.planId, snapshot)).rejects.toMatchObject({
       code: 'CONFIG',
     });
+  });
+
+  it('binds transitive manual actions to a reviewed plan and rechecks before mutation', async () => {
+    const { api, request, simple, details } = fake();
+    simple.manual_scene_info_list.push({ scene_id: '4', name: 'Nested' });
+    const nestedAction = {
+      type: 0,
+      payload_json: {
+        did,
+        command: 'set_properties',
+        value: [{ did, siid: 2, piid: 1, value: false }],
+      },
+    };
+    details.scene_info_list.push({
+      scene_id: '4',
+      name: 'Nested',
+      scene_action: { actions: [nestedAction] },
+    });
+    details.scene_info_list[0].scene_action.actions.push({
+      type: 2,
+      payload_json: { scene_id: '4' },
+    });
+    const input = {
+      name: '测试引用',
+      trigger: { type: 'daily', at: '22:00' },
+      actions: [{ sceneId: '1' }],
+    };
+    const plan = await prepareAppScene(api, '1', 'automation', input, '1');
+    expect(appPlanPreview(plan).referencedScenes.map((scene) => scene.id)).toEqual(['1', '4']);
+    expect(JSON.stringify(appPlanPreview(plan))).not.toContain('SYNTHETIC_SECRET');
+    const firstValue = nestedAction.payload_json.value[0];
+    if (!firstValue) throw new Error('Missing fixture value');
+    firstValue.value = true;
+    const current = await prepareAppScene(api, '1', 'automation', input, '1');
+    expect(current.planId).not.toBe(plan.planId);
+    const save = vi.fn(async () => null);
+    await expect(applyAppScene(api, plan, plan.planId, save)).rejects.toThrow(/changed/);
+    expect(save).not.toHaveBeenCalled();
+    expect(request.mock.calls.some(([path]) => path.endsWith('/Edit'))).toBe(false);
   });
 
   it('reconciles a lost create acknowledgement through a fresh definition read', async () => {

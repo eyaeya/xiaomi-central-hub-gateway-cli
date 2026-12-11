@@ -56,7 +56,7 @@ export function parseLogLine(raw: string): RuleLogEntry | null {
   if (parts.length < 4) return null;
   const [version, tsStr, type, graphId, ...rest] = parts;
   if (version !== '3') return null;
-  if (graphId === undefined || tsStr === undefined) return null;
+  if (!graphId || tsStr === undefined) return null;
   if (!/^\d+$/.test(tsStr)) return null;
   const timestamp = Number(tsStr);
   if (!validTimestamp(timestamp)) return null;
@@ -74,41 +74,43 @@ export function parseLogLine(raw: string): RuleLogEntry | null {
 
   switch (type) {
     case 'r': {
-      if (parts.length !== 5) return null;
+      if (!rest.length) return null;
       const cfgRaw = rest.join('|');
+      const cfg = safeJsonParse(cfgRaw);
+      if (rest.length > 1 && cfgRaw.trimStart().startsWith('{') && cfg === null) return null;
       base.message = renderRuleConfig(cfgRaw);
-      base.ruleConfig = safeJsonParse(cfgRaw) ?? cfgRaw;
+      base.ruleConfig = cfg ?? cfgRaw;
       return base;
     }
     case 'l': {
-      if (parts.length !== 7) return null;
-      const [src, dst, value] = rest;
-      const [, srcPin] = src?.split('.') ?? [];
-      const [, dstPin] = dst?.split('.') ?? [];
-      if (srcPin === undefined || dstPin === undefined) return null;
+      const [src, dst, ...payload] = rest;
+      const validEndpoint = (endpoint: string | undefined) =>
+        Boolean(endpoint && /^[^.]+\.[^.]+$/.test(endpoint));
+      if (!validEndpoint(src) || !validEndpoint(dst) || !payload.length) return null;
+      const value = payload.join('|');
       if (src !== undefined) base.src = src;
       if (dst !== undefined) base.dst = dst;
-      if (value !== undefined) base.linkValue = value;
+      base.linkValue = value;
       const srcNode = src?.split('.')[0];
       if (srcNode) base.nodeId = srcNode;
       base.message = `link ${src ?? '?'} → ${dst ?? '?'} = ${renderLinkValue(value)}`;
       return base;
     }
     case 'i': {
-      if (parts.length !== 6) return null;
       const [nodeId, ...payload] = rest;
-      if (nodeId !== undefined) base.nodeId = nodeId;
+      if (!nodeId || !payload.length) return null;
+      base.nodeId = nodeId;
       const info = payload.join('|');
       base.info = info;
       base.message = info === 'success' ? `${nodeId ?? '?'} success` : `${nodeId ?? '?'} ${info}`;
       return base;
     }
     case 'e': {
-      if (parts.length !== 7) return null;
       const [nodeId, codeStr, ...msgParts] = rest;
-      if (nodeId !== undefined) base.nodeId = nodeId;
+      if (!nodeId || !codeStr || !/^-?\d+$/.test(codeStr) || !msgParts.length) return null;
+      base.nodeId = nodeId;
       const errorCode = Number(codeStr);
-      if (Number.isNaN(errorCode)) return null;
+      if (!Number.isSafeInteger(errorCode)) return null;
       base.errorCode = errorCode;
       const errorMessage = msgParts.join('|');
       base.errorMessage = errorMessage;

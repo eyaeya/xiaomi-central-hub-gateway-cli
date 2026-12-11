@@ -47,6 +47,7 @@ interface ResponseFrame {
 export function createIpcClient(opts: IpcClientOptions): IpcClient {
   let socket: Socket | null = null;
   let connecting: Promise<Socket> | null = null;
+  let openingSocket: Socket | null = null;
   let socketClosed: Promise<void> | null = null;
   let closed = false;
   let nextId = 1;
@@ -71,28 +72,48 @@ export function createIpcClient(opts: IpcClientOptions): IpcClient {
   };
 
   const connect = async (): Promise<Socket> => {
-    if (socket && !socket.destroyed) return socket;
+    if (socket) {
+      if (!socket.destroyed) return socket;
+      throw new NetworkError('agent IPC connection closed');
+    }
     if (connecting) return connecting;
     connecting = new Promise<Socket>((resolve, reject) => {
       const s = createConnection(opts.path);
+      openingSocket = s;
       socketClosed = new Promise<void>((resolveClosed) => {
         s.once('close', resolveClosed);
       });
+      const onClose = (): void => {
+        s.off('connect', onOk);
+        s.off('error', onErr);
+        reject(
+          new NetworkError(closed ? 'agent IPC client closed' : 'agent IPC connection closed'),
+        );
+      };
       const onErr = (e: Error): void => {
         s.off('connect', onOk);
+        s.off('close', onClose);
         reject(new NetworkError(`agent IPC connect failed: ${e.message}`));
       };
       const onOk = (): void => {
         s.off('error', onErr);
+        s.off('close', onClose);
         resolve(s);
       };
+      s.once('close', onClose);
       s.once('error', onErr);
       s.once('connect', onOk);
     });
     try {
-      socket = await connecting;
+      const connected = await connecting;
+      if (closed) {
+        connected.destroy();
+        throw new NetworkError('agent IPC client closed');
+      }
+      socket = connected;
     } finally {
       connecting = null;
+      openingSocket = null;
     }
     const rl = createInterface({ input: socket, crlfDelay: Number.POSITIVE_INFINITY });
     rl.on('error', () => {
@@ -128,6 +149,8 @@ export function createIpcClient(opts: IpcClientOptions): IpcClient {
     request: async (method, params, opts) => {
       if (closed) throw new NetworkError('agent IPC client closed');
       const s = await connect();
+      if (closed) throw new NetworkError('agent IPC client closed');
+      if (s.destroyed) throw new NetworkError('agent IPC connection closed');
       const id = nextId++;
       const frame: Record<string, unknown> = { id, method, params };
       if (opts?.timeoutMs !== undefined) frame.timeoutMs = opts.timeoutMs;
@@ -150,6 +173,7 @@ export function createIpcClient(opts: IpcClientOptions): IpcClient {
     waitForClose: () => socketClosed ?? Promise.resolve(),
     close: () => {
       closed = true;
+      openingSocket?.destroy();
       if (socket) {
         socket.end();
         socket.destroy();
