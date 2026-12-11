@@ -1,10 +1,37 @@
 # 米极桥：米家 App 与极客版虚拟事件联动
 
-米极桥用同一家庭的 MIoT 虚拟事件把两条规则串起来。App 和极客版各自保存规则。用户说「用虚拟设备桥接」「App 触发极客版」或「极客版触发米家 App」时，先确定方向、家庭、网关和传递内容。可以用同一台中枢承载设备作为虚拟事件设备，但要用实时计划确认它同时出现在两侧并支持本方向。两条方向使用不同的信号，接收规则不得原样反发。
+米极桥常用于**米家 App 可编排、极客版无法直接编排的米家生态设备**，例如部分第三方设备。设备的触发或动作留在米家 App，用同一家庭的 MIoT 虚拟事件与极客版交换信号。用户说「这个设备在极客版找不到」「把第三方设备接进极客版」或「用米极桥联动」时，先做两侧清单对照。
+
+## 第一步：对照 App 与极客版的设备清单
+
+1. 复用米家账号授权，运行 `xgg cloud home list`，选定用户确认的家庭。定位并登录**同一家庭**的极客版中枢，保留登录返回的管理地址和 session 文件。地址未知先读 [局域网发现与登录](gateway-discovery.md#云端地址不可用时从已知直连网段发现)。
+2. 读取两侧当前清单。用默认 JSON，极客版清单加 `--include-ghost`，避免把失去访问权限的条目误认为从未接入。
+
+   ```sh
+   xgg cloud device list --home-id "$HOME_ID"
+   xgg device list --base-url "$GATEWAY_URL" --include-ghost
+   ```
+
+   App 输出的 `devices` 是数组，DID 在每项的 `did`。极客版默认 JSON 的 `devices` 是以 DID 为键的对象，比较时用对象键。若登录指定了 session 文件，第二条加相同的 `--session-file`。读失败、家庭不确定或会话不通时报告证据缺口，不能把失败的那侧当成空清单。
+3. 优先按 DID 精确匹配。再用设备名称、型号、房间和分区关系人工识别改名、组合设备及子设备。同名只提示候选，不能作为相同设备的证明。整理用户目标设备的状态：
+
+   | 清单对照 | 决策 |
+   | --- | --- |
+   | App 有、极客版没有 | 查该设备的 App 卡片。业务所需的触发或动作确实可用时，列为米极桥候选。 |
+   | 两边都有，但极客版设备丢失、不可路由或缺必要的事件／动作能力 | 查实时极客版 `device spec` 和访问状态，再查 App 卡片。App 能完成所需动作时可用米极桥。 |
+   | 两边都有，极客版原生能力可用 | 默认推荐直接用极客版。用户明确需要 App 功能时再规划桥接。 |
+   | 仅极客版可用，或 App 卡片也缺能力 | 说明当前能用的入口和具体缺口。 |
+
+4. 对候选执行 `xgg cloud automation cards --home-id "$HOME_ID" --did "$APP_DEVICE_DID"`。列给用户看实际可选的触发卡或动作卡、缺失的能力、推荐方向及依赖的虚拟事件设备。业务设备 DID 与桥接设备 DID 分开。**第三方设备本身不用支持虚拟事件**，但桥接载体必须同时出现在两侧并支持对应方向。
+
+## 按业务方向接入
+
+- **App → 极客版**：第三方传感器的 App 触发卡检测到事件后，让 App 规则发送虚拟事件。极客版收到后继续自己的条件、变量、延时和设备动作。
+- **极客版 → App**：极客版复杂规则发送虚拟事件。App 规则收到后，用第三方设备的 App 动作卡执行。实际可触发、可读取和可执行的范围由各侧设备与卡片决定。
 
 ## 发现并规划
 
-先完成米家授权，用 `xgg cloud home list` 取得家庭 ID。运行 `xgg cloud gateway discover --home-id "$HOME_ID"` 定位中枢，再用 `xgg cloud gateway login --did "$GATEWAY_DID"`。取址失败时按 [局域网发现与登录](gateway-discovery.md) 核对管理地址，再带明确的 `--base-url` 登录。后续沿用返回的地址和同一 session 文件。用 `xgg cloud automation cards --home-id "$HOME_ID" --did "$VIRTUAL_DID"` 核对 App 的虚拟事件卡，极客版侧可用 `xgg device spec "$VIRTUAL_DID" --base-url "$GATEWAY_URL"`。命令变量须用该家庭本次的真实值。写入前设置 `XGG_AGENT_MODE=1` 和私有的 `XGG_SNAPSHOTS_DIR`，或按命令传 `--snapshots-dir`。保存创建命令返回的规则 ID，用于后续节点、连线、回读和日志。
+按上一步已确认的家庭和方向继续。运行 `xgg cloud gateway discover --home-id "$HOME_ID"` 定位中枢，再用 `xgg cloud gateway login --did "$GATEWAY_DID"`。取址失败时按 [局域网发现与登录](gateway-discovery.md) 核对管理地址，再带明确的 `--base-url` 登录。后续沿用返回的地址和同一 session 文件。用 `xgg cloud automation cards --home-id "$HOME_ID" --did "$VIRTUAL_DID"` 核对 App 的虚拟事件卡，极客版侧可用 `xgg device spec "$VIRTUAL_DID" --base-url "$GATEWAY_URL"`。命令变量须用该家庭本次的真实值。写入前设置 `XGG_AGENT_MODE=1` 和私有的 `XGG_SNAPSHOTS_DIR`，或按命令传 `--snapshots-dir`。保存创建命令返回的规则 ID，用于后续节点、连线、回读和日志。
 
 ```sh
 xgg automation bridge plan --home-id "$HOME_ID" --gateway-did "$GATEWAY_DID" \

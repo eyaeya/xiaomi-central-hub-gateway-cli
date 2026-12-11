@@ -1,4 +1,10 @@
-# xgg v3.3.1 · 米极桥与 App 自动化 Agent 指南
+# xgg v3.3.2 · 米极桥设备对照指南
+
+[米极桥指南](skills/xgg-rule-authoring/references/miji-bridge.md) 增加关键第一步：分别读取同一家庭的米家 App 和极客版设备清单，按实际 DID 和能力找出差异设备，再用 App 卡片确认能否桥接。
+
+对于部分只能在 App 编排的第三方米家生态设备，App 的设备触发可以通过米极桥接入极客版规则。反方向也可以让极客版规则联动这些设备在 App 中可用的动作。业务设备与负责传信号的虚拟事件载体各自选定。
+
+## v3.3.1 历史 · 米极桥与 App 自动化 Agent 指南
 
 - Skill 入口直接链接「米极桥」「创建米家 App 自动化」和「局域网发现」。
 - [米极桥](skills/xgg-rule-authoring/references/miji-bridge.md) 补全 App → 极客版、极客版 → App 两套构图、预览和联调示例。
@@ -226,10 +232,10 @@ v2.2.0 轮次的已有授权复用和**从新扫码到中枢的完整链路**均
 按 [README 安装流程](README.md#安装人类与-ai-agent) 安装 CLI，并用对应版本的 Git tag 安装完整 Skill，包含 `references/`。已有安装也要同步更新 Skill，不能只替换二进制。
 
 ```bash
-npm install -g @eyaeya/xgg-cli@3.3.1
+npm install -g @eyaeya/xgg-cli@3.3.2
 xgg --version
 xgg cloud --help
-npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.3.1 --global --all
+npx --yes skills add eyaeya/xiaomi-central-hub-gateway-cli@v3.3.2 --global --all
 ```
 
 Agent 仍须执行 README 的全局 Skill 发现验证，确认实际调用者能够加载该 Skill。源码开发则运行 `pnpm install`、`pnpm build`，通过 `node packages/cli/dist/cli.js` 调用当前 checkout，并用 `skills add .` 安装同一份指南。

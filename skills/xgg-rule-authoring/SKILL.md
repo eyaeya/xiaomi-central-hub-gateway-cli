@@ -3,13 +3,13 @@ name: xgg-rule-authoring
 description: Use for xgg Mi Home App automations, App history and household learning, Mi Ji Bridge (米极桥) virtual-event bridging and LAN gateway discovery, or when an Agent controls Xiaomi Home devices through xgg cloud or authors and debugs Central Hub Geek Edition rules, including offline dynamic lighting formulas, Mi Home QR authorization, automatic gateway login, cloud/local verification, household habit learning, all 25 cards plus nop, event/state semantics, variables, logs, and backups.
 ---
 
-<!-- xgg-skill-content-build: sha256-41110a6a5638c9d3f56d27bfe4aabc77cc554799f7fa2d43870a9344aa7c12a8 -->
+<!-- xgg-skill-content-build: sha256-a43fc3846c61334b2ca9329ec04dfddc6512ec89136021eb056d24e52197671d -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 
 ## CLI 版本与更新
 
-本指南随 xgg v3.3.1 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
+本指南随 xgg v3.3.2 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
 
 有限前台只读命令通过命令行解析后、业务查询前会自动检查，成功检查后至少间隔 24 小时，失败后至少 1 小时。`XGG_AUTO_UPDATE=0` 关闭自动检查和升级，显式 update 仍可用。daemon、登录/扫码、logout、写操作、原始 api、持续 watch/follow、help/version 与 CI 不触发。升级后立即由新 CLI 执行本次查询，旧 CLI 不先执行业务动作，新进程跳过重复更新，因此查询只执行一次。提示只写 stderr，业务 stdout/退出码来自实际执行查询的 CLI；离线等更新失败继续原查询。不要为升级主动 logout/relogin，现有 daemon 保持会话，Agent 代码在下一次正常登录时更新。
 
@@ -23,7 +23,7 @@ description: Use for xgg Mi Home App automations, App history and household lear
 
 | 用户要做什么 | Agent 入口 |
 | --- | --- |
-| **米极桥**，用虚拟设备连接 App 和极客版 | [两种方向的配置及验收](references/miji-bridge.md)。先运行 `xgg automation bridge plan`，再按计划配置两侧。 |
+| **米极桥**，把 App 独有或极客版无法直接编排的生态设备接进来 | [两侧设备清单对照及两个方向的配置](references/miji-bridge.md)。先分别查 `cloud device list`、`device list --include-ghost`，再查差异设备的 App 卡片并规划桥接。 |
 | **创建或编写米家 App 自动化**，例如定时或设备条件 | [卡片发现、JSON 示例及预览创建](references/app-automation.md#写米家-app-规则)。先查询 `xgg cloud automation cards`，再运行 `xgg cloud automation create --dry-run`。 |
 | **用局域网找到中枢 IP**，例如不知道极客版地址 | [局域网发现与登录](references/gateway-discovery.md#云端地址不可用时从已知直连网段发现)。已确认直连网段时运行 `xgg cloud gateway discover --lan-cidr "$LAN_CIDR"`。 |
 | **查看执行日志或学习习惯** | [读取、跨侧排障和独立 App 画像](references/app-automation.md)。先确认规则所在侧，再查对应证据。 |
