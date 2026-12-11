@@ -60,6 +60,12 @@ xgg light formula brightness \
 
 更新默认先访问 npm 官方源，不可用时回退 npmmirror；可以指定其他可信 HTTPS registry。镜像可能延迟或不可达，结果会标明来源与降级状态，离线不能算“已是最新”。源码、项目局部安装、npx 缓存与 pnpm 链接安装不自动覆盖。完整行为和退出方式见下文[检查与升级](#检查与升级)，本次变更见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
 
+## 米家 App 自动化与极客版
+
+使用 `xgg automation recommend --home-id <HOME_ID>` 定位可用目标。用 `xgg cloud automation list|view|logs` 查看 App 定义和执行，用 `xgg cloud scene view` 查看引用的手动场景，再用 `xgg automation diagnose` 核对两侧可能控制同一设备的规则。新 App 创建和极客版每日定时模板先预览，确认后保存为关闭规则。
+
+`xgg learn app` 可按家庭和设备范围用 App 历史生成无中枢画像。`xgg automation bridge plan` 根据实时卡片和中枢设备证据规划单向虚拟事件联动。命令、确认、数据范围和联动验收见 [App 自动化参考](skills/xgg-rule-authoring/references/app-automation.md)。
+
 ## 云端直控、中枢定位与联调
 
 原生 TypeScript `xgg cloud` 基于 [Do1e/mijia-api](https://github.com/Do1e/mijia-api) 的云端协议整合，**无需 Python 或 uv，也无需先登录网关即可操作云端设备**。

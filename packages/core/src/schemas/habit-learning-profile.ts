@@ -21,7 +21,7 @@ export const HabitLearningJsonValueSchema: z.ZodType<HabitLearningJsonValue> = z
     z.boolean(),
     z.null(),
     z.array(HabitLearningJsonValueSchema),
-    z.record(HabitLearningJsonValueSchema),
+    z.record(z.string(), HabitLearningJsonValueSchema),
   ]),
 );
 
@@ -140,12 +140,10 @@ export type HabitLearningProfileObservationInput = z.input<
 export const HabitLearningProfileHypothesisSchema = z
   .object({
     hypothesisId: z.string().regex(SHA256_HEX_PATTERN),
-    subject: z.enum([
-      'routine-window',
-      'region-topology',
-      'device-use-pattern',
-      'environment-association',
-    ]),
+    subject: z.enum(
+      ['routine-window', 'region-topology', 'device-use-pattern', 'environment-association'],
+      { error: 'Invalid enum value for habit-learning hypothesis subject' },
+    ),
     statement: z.string().trim().min(1).max(2_000),
     confidence: z.number().min(0).max(1),
     evidenceObservationIds: z.array(z.string().regex(SHA256_HEX_PATTERN)).min(1),

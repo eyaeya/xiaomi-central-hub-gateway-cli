@@ -50,3 +50,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Mi Home App automation protocol
+
+Mi Home App card and scene request shapes were informed by
+[ZZX-Cui/zzx-mijia-app-cli](https://github.com/ZZX-Cui/zzx-mijia-app-cli/tree/v0.1.1)
+(GPL-3.0-or-later). Additional protocol observations for lifecycle operations
+were compared with [Feiyudevs/MiHomeHub](https://github.com/Feiyudevs/MiHomeHub)
+(GPL-3.0). The corresponding xgg implementation is licensed GPL-3.0-or-later.

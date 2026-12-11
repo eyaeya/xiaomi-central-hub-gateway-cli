@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { readAppStudyProfile } from '@eyaeya/xgg-core';
 import {
   type CompiledHabitLearningRule,
   ConfigError,
@@ -80,6 +81,9 @@ import {
   printRefreshHint,
   runMutationWorkflow,
 } from './_mutation-guard.js';
+import { scopedGateway } from './automation.js';
+import { appClient } from './cloud-app.js';
+import { privateAppStudyStore } from './learn-app.js';
 import { collectHabitLearningPlannerInputs } from './learn-inputs.js';
 
 const execFileAsync = promisify(execFile);
@@ -147,6 +151,8 @@ interface FinishOptions extends CommonGatewayOptions {
 interface ProfileOptions extends CommonGatewayOptions {
   minimumCompleteness: 'sufficient' | 'bounded';
   localOnly?: boolean;
+  appStudyDir?: string;
+  appGatewayDid?: string;
 }
 
 interface StudyStartIntent {
@@ -1321,12 +1327,15 @@ function attachProfile(command: Command): void {
       '--local-only',
       'inspect without gateway drift checks; the result is never reusable for authoring',
     )
+    .option('--app-study-dir <path>', 'include an App study from the same household')
+    .option('--app-gateway-did <did>', 'gateway DID as listed in the App study household')
+    .option('--auth-file <path>', 'Mi Home cloud auth file for household verification')
     .option('--base-url <url>', 'gateway base URL (or XGG_BASE_URL)')
     .option('--session-file <path>', 'session file path')
     .option('--timeout <ms>', 'gateway and MIoT request timeout in milliseconds', '10000')
     .option('--pretty', 'pretty-print JSON output')
     .action(
-      wrap('learn.profile', async (options: ProfileOptions) => {
+      wrap('learn.profile', async (options: ProfileOptions, command: Command) => {
         const artifacts = createArtifacts(options.studyDir);
         const session = await requireStudySession(artifacts);
         const profile = await artifacts.readJson<HabitLearningProfile>('profile');
@@ -1369,6 +1378,27 @@ function attachProfile(command: Command): void {
           ...(currentInventoryHash !== undefined && { currentInventoryHash }),
           ...(currentPlanId !== undefined && { currentPlanId }),
         });
+        if (Boolean(options.appStudyDir) !== Boolean(options.appGatewayDid)) {
+          throw new ConfigError('Use --app-study-dir and --app-gateway-did together');
+        }
+        let appEvidence: Awaited<ReturnType<typeof readAppStudyProfile>> | undefined;
+        if (options.appStudyDir && options.appGatewayDid) {
+          if (options.localOnly)
+            throw new ConfigError('A live household binding is required to include App evidence');
+          const evidence = await readAppStudyProfile(
+            await privateAppStudyStore(options.appStudyDir),
+          );
+          const bound = await scopedGateway(appClient(command), {
+            homeId: evidence.homeId,
+            gatewayDid: options.appGatewayDid,
+            baseUrl: gatewayDeps(options).baseUrl,
+            ...(options.sessionFile && { sessionFile: options.sessionFile }),
+            timeout: options.timeout,
+          });
+          if (bound.deps.baseUrl !== gatewayDeps(options).baseUrl)
+            throw new ConfigError('App study household could not be verified');
+          appEvidence = evidence;
+        }
         emit(
           {
             ok: true,
@@ -1376,6 +1406,7 @@ function attachProfile(command: Command): void {
             phase: session.phase,
             freshness,
             profile,
+            ...(appEvidence && { appEvidence }),
           },
           { pretty: options.pretty === true },
         );

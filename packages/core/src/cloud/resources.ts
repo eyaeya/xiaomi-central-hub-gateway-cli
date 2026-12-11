@@ -107,7 +107,7 @@ export interface CloudStatisticsParams {
   time_end: number;
 }
 
-function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, data: unknown, label: string): T {
+function parse<T>(schema: z.ZodType<T>, data: unknown, label: string): T {
   const result = schema.safeParse(data);
   if (!result.success) {
     // Zod diagnostics can contain input values; do not attach them to cloud errors.
@@ -194,7 +194,7 @@ function validateFormat(property: CloudProperty, value: unknown): void {
   }
   if (!valid) invalid(`Value must match MIoT format ${format}`);
 }
-function validateValue(property: CloudProperty, value: unknown): void {
+export function assertCloudPropertyValue(property: CloudProperty, value: unknown): void {
   validateFormat(property, value);
   if (property.valueList?.length && !property.valueList.some((option) => option.value === value)) {
     invalid('Value is not one of the MIoT property enumerated values');
@@ -541,7 +541,7 @@ export class CloudClient {
     const spec = await this.deviceSpec(selector);
     const property = this.property(spec, propertySelector);
     if (!property.access.includes('write')) invalid('This MIoT property is not writable');
-    validateValue(property, value);
+    assertCloudPropertyValue(property, value);
     const params = { did: spec.device.did, siid: property.siid, piid: property.piid, value };
     const raw = await this.transport.request(
       '/miotspec/prop/set',
@@ -583,7 +583,7 @@ export class CloudClient {
     const values = actionSelector.inputs ?? [];
     if (values.length !== action.inputs.length)
       invalid('Action input count does not match the MIoT spec');
-    action.inputs.forEach((property, index) => validateValue(property, values[index]));
+    action.inputs.forEach((property, index) => assertCloudPropertyValue(property, values[index]));
     const params = { did: spec.device.did, siid: action.siid, aiid: action.aiid, in: values };
     const raw = await this.transport.request('/miotspec/action', { params }, { mutation: true });
     return mutationResult(() => {

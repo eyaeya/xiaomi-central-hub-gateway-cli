@@ -45,6 +45,22 @@ function safeBaseUrl(raw: string): string {
   return url.origin;
 }
 
+export async function readCloudGatewayUrl(transport: CloudTransport, did: string): Promise<string> {
+  if (!/^[A-Za-z0-9._-]+$/.test(did)) throw new ConfigError('Invalid gateway DID');
+  const response = CloudGatewayUrl.safeParse(
+    await transport.request(`/home/rpc/${encodeURIComponent(did)}`, {
+      method: 'miIO.get_autowebconfig_url',
+      params: [],
+    }),
+  );
+  if (!response.success) {
+    throw new SchemaError('Cloud gateway URL response does not match the verified shape', {
+      domain: 'cloud',
+    });
+  }
+  return safeBaseUrl(response.data.url);
+}
+
 /** Retrieve a fresh code only when needed, then pass it directly to the gateway login usecase. */
 export async function loginGatewayViaCloud(
   transport: CloudTransport,
@@ -56,15 +72,7 @@ export async function loginGatewayViaCloud(
   const path = `/home/rpc/${encodeURIComponent(options.did)}`;
   let baseUrl = options.baseUrl;
   if (!baseUrl) {
-    const response = CloudGatewayUrl.safeParse(
-      await transport.request(path, { method: 'miIO.get_autowebconfig_url', params: [] }),
-    );
-    if (!response.success) {
-      throw new SchemaError('Cloud gateway URL response does not match the verified shape', {
-        domain: 'cloud',
-      });
-    }
-    baseUrl = response.data.url;
+    baseUrl = await readCloudGatewayUrl(transport, options.did);
   }
   baseUrl = safeBaseUrl(baseUrl);
   const sessionFile = options.sessionFile ?? join(homedir(), '.xgg', 'session.json');

@@ -21,7 +21,7 @@ export type DelayCfg = z.infer<typeof DelayCfg>;
 // than the gateway and false-rejected imported/round-tripped rules with timeout 0.
 export const DelayProps = z
   .object({
-    timeout: z.number().int(),
+    timeout: z.number().refine(Number.isInteger, 'Expected integer'),
   })
   .strict();
 export type DelayProps = z.infer<typeof DelayProps>;

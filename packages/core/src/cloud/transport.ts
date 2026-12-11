@@ -36,6 +36,7 @@ const envelopeSchema = z
   .passthrough();
 // Xiaomi cloud clients also observe envelope code 3 for Unauthorized.
 // MIoT negative codes are device/service errors, not cloud authentication.
+const sceneHistoryIds = new Set(['userSceneId', 'homeId']);
 const authCodes = new Set([3, 401, 403]);
 
 export function createCloudTransport(options: CloudRuntimeOptions = {}): CloudTransport {
@@ -116,7 +117,12 @@ export function createCloudTransport(options: CloudRuntimeOptions = {}): CloudTr
     }
     let raw: unknown;
     try {
-      raw = decodeCloudResponse(text, auth.ssecurity, nonce);
+      raw = decodeCloudResponse(
+        text,
+        auth.ssecurity,
+        nonce,
+        path === '/scene/history' ? sceneHistoryIds : undefined,
+      );
     } catch {
       if (mutation)
         throw new NotConfirmedError(

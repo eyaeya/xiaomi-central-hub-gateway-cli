@@ -345,7 +345,10 @@ export const HabitLearningPlanSchema = z
         contextSignals: z.number().int().nonnegative(),
         excludedSignals: z.number().int().nonnegative(),
         sampleOnlyProperties: z.number().int().nonnegative(),
-        excludedByReason: z.record(HabitLearningReasonCodeSchema, z.number().int().nonnegative()),
+        excludedByReason: z.partialRecord(
+          HabitLearningReasonCodeSchema,
+          z.number().int().nonnegative(),
+        ),
       })
       .strict(),
     limitations: z.array(

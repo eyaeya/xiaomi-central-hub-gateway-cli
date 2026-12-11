@@ -63,7 +63,7 @@ export function parseOrThrow<T>(schema: ZodType<T>, raw: unknown, label: string)
     return schema.parse(raw);
   } catch (e) {
     if (e instanceof ZodError) {
-      throw new SchemaError(`${label} parse failed`, { zodErrors: e.errors });
+      throw new SchemaError(`${label} parse failed`, { zodErrors: e.issues });
     }
     throw e;
   }

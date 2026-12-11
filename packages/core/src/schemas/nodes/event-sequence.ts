@@ -19,7 +19,7 @@ export type EventSequenceCfg = z.infer<typeof EventSequenceCfg>;
 // `Number.isInteger(timeout) && timeout >= 1` (milliseconds).
 export const EventSequenceProps = z
   .object({
-    timeout: z.number().int().min(1),
+    timeout: z.number().min(1).refine(Number.isInteger, 'Expected integer'),
   })
   .strict();
 export type EventSequenceProps = z.infer<typeof EventSequenceProps>;

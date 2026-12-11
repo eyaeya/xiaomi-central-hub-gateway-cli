@@ -69,3 +69,24 @@ export const GraphSetRequest = z
   })
   .passthrough();
 export type GraphSetRequest = z.infer<typeof GraphSetRequest>;
+
+export const DailyPropertyTemplateInput = z
+  .object({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    name: z.string().trim().min(1).max(100),
+    at: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/),
+    actions: z
+      .array(
+        z
+          .object({
+            did: z.string().min(1).max(128),
+            property: z.string().min(1).max(128),
+            siid: z.number().int().positive().optional(),
+            value: z.union([z.number().finite(), z.boolean(), z.string().max(500)]),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(64),
+  })
+  .strict();

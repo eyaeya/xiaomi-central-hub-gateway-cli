@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { agentCommand } from './commands/agent.js';
 import { apiCommand } from './commands/api.js';
+import { automationCommand } from './commands/automation.js';
 import { backupCommand } from './commands/backup.js';
 import { cloudCommand } from './commands/cloud.js';
 import { deviceCommand } from './commands/device.js';
@@ -24,6 +25,7 @@ export function buildProgram(): Command {
     .exitOverride();
 
   program.addCommand(apiCommand());
+  program.addCommand(automationCommand());
   program.addCommand(backupCommand());
   program.addCommand(cloudCommand());
   program.addCommand(deviceCommand());

@@ -50,4 +50,24 @@ describe('Xiaomi cloud cryptography', () => {
       result: { ok: true },
     });
   });
+  it('preserves exact scene-history integer IDs without rewriting quoted text or other fields', () => {
+    const identifier = (BigInt(Number.MAX_SAFE_INTEGER) + 18n).toString();
+    const literal = `{"userSceneId":${identifier}}`;
+    const raw = `{"result":{"history":[{"userSceneId":${identifier},"other":${identifier},"note":${JSON.stringify(literal)}}]}}`;
+    const payload = gzipSync(Buffer.from(raw));
+    const encrypted = cloudRc4(
+      Buffer.from(cloudSignedNonce(security, nonce), 'base64'),
+      payload,
+    ).toString('base64');
+    const expected = {
+      result: { history: [{ userSceneId: identifier, other: Number(identifier), note: literal }] },
+    };
+    const fields = new Set(['userSceneId', 'homeId']);
+    expect(decodeCloudResponse(raw, security, nonce, fields)).toEqual(expected);
+    expect(decodeCloudResponse(encrypted, security, nonce, fields)).toEqual(expected);
+    expect(decodeCloudResponse('{"userSceneId":42,"homeId":1}', security, nonce, fields)).toEqual({
+      userSceneId: 42,
+      homeId: 1,
+    });
+  });
 });

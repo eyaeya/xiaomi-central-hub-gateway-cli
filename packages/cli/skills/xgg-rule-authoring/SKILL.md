@@ -1,9 +1,9 @@
 ---
 name: xgg-rule-authoring
-description: Use when an Agent controls Xiaomi Home devices through xgg cloud or authors and debugs Central Hub Geek Edition rules, including offline dynamic lighting formulas, Mi Home QR authorization, automatic gateway login, cloud/local verification, household habit learning, all 25 cards plus nop, event/state semantics, variables, logs, and backups.
+description: Use for xgg Mi Home App automations, App history and household learning, virtual event bridging, or when an Agent controls Xiaomi Home devices through xgg cloud or authors and debugs Central Hub Geek Edition rules, including offline dynamic lighting formulas, Mi Home QR authorization, automatic gateway login, cloud/local verification, household habit learning, all 25 cards plus nop, event/state semantics, variables, logs, and backups.
 ---
 
-<!-- xgg-skill-content-build: sha256-6741df5fe1438f66c7b7cada74ca6e192e1d7323a648ad5526145d066c3d6968 -->
+<!-- xgg-skill-content-build: sha256-c6edaf462a668d32ae0e909c286c5b06ec24dc6cdf6d5db77c730e69ed8242bd -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 
@@ -16,6 +16,10 @@ description: Use when an Agent controls Xiaomi Home devices through xgg cloud or
 源码 checkout、项目局部依赖、npx 缓存、pnpm 链接或无法确认的安装不自动覆盖；按返回指引使用原安装方式处理，不能用 sudo 或另一 prefix 伪装成原入口已升级。先核对实际 `xgg --version`。从 v3.2.1 起，已识别的 Agent Skill 安装副本随 CLI 一起更新，直接使用包内完整目录，不依赖 GitHub。符合条件的前台查询在执行前还会离线修复旧副本，不受版本检查冷却期影响；`XGG_AUTO_UPDATE=0` 同时关闭自动修复。完整备份旧目录后再切换新版；如果旧副本有定制，定制内容保存在提示的备份中，不自动合并。未知来源、无发布标记、较新版本或不安全目录会保留并明确报告。自定义安装位置可用 `XGG_SKILL_DIRS` 指定完整的 `xgg-rule-authoring` 目录，多个位置用系统路径分隔符分隔。首次安装仍需按 README 注册 Skill，更新器不会为未安装的 Agent 新增注册。
 
 收到 Skill 已更新提示后，先重新读取提示路径的 `SKILL.md` 和当前任务所需 references，再继续后续操作；文件替换不会自动刷新已读入对话的文本。同步部分失败时，检查返回的 `skills.issues` / stderr，不把 CLI 更新成功当作全部 Skill 已更新。多副本环境以当前 Agent 实际发现的 Skill 路径为准，核对它是否已同步；不要只查看另一个全局副本。权限或路径故障修复后可重试；未知来源或无标记副本需先确认来源和使用策略，不能补造标记或反复更新来掩盖问题。3.2.0 的自动升级交接能在同次调用完成同步；旧版显式 `xgg update` 首次升到新版时，在下一次符合条件的查询或再次 `xgg update` 完成同步。
+
+## 米家 App 与极客版任务路由
+
+使用包含 `xgg cloud automation` 和 `xgg automation` 的 CLI 构建。App 内自动化、场景详情、独立 App 画像、虚拟事件联动、设备改名或极客版每日模板，读 [App 自动化与极客版](references/app-automation.md)。创建前先选家庭，运行 `xgg automation recommend --home-id <HOME_ID>`。极客版已验证可用时优先推荐；发现不完整时展示证据。用户指定目标侧时沿用其选择。首次写入前给出家庭、目标侧、触发、动作和启用状态，获得用户明确确认。排障先定位规则来源和 ID，再看对应的执行日志及实际设备效果。
 
 ## 云端任务路由
 
