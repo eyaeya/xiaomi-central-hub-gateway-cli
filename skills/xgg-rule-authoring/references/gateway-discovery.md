@@ -67,7 +67,17 @@ env -u XGG_BASE_URL xgg cloud gateway login --did <GATEWAY_DID>
 
 ## 云端地址不可用时，从已知直连网段发现
 
-用户已明确网段时，可运行 `xgg cloud gateway discover --lan-cidr <CIDR>`，默认核对 80、8086 端口，或用 `--port <PORT...>` 指定。仅传网段的探查无需米家授权。发现结果里的 `verified` 只证明返回极客版网页，选择对应设备后再按登录流程建立会话。
+1. 让运行 xgg 的电脑接入目标家庭的局域网。若用户还没给网段，先查当前接口地址和子网掩码。macOS 可用 `networksetup -listallhardwareports` 找到实际 Wi-Fi 或有线接口，再运行 `ifconfig <接口名>`。Linux 用 `ip -4 addr show`。根据地址和掩码确认直连网段，请用户选定要探查的范围。命令只接受直连私网 IPv4 的 /24–/30；更大的网段可选包含本机地址的 /24。默认网关地址不能直接当成极客版地址。
+2. 只在已选范围内运行：
+
+   ```sh
+   xgg cloud gateway discover --lan-cidr "$LAN_CIDR"
+   xgg cloud gateway discover --lan-cidr "$LAN_CIDR" --port 8086
+   ```
+
+   第一条验证默认端口 80、8086；第二条只验证已知端口。仅传网段无需米家授权。如果已经知道米家家庭 ID，且授权有效，可以同时加 `--home-id "$HOME_ID"`，让 CLI 合并云端候选。
+3. 在 `candidates[]` 找 `verified: true` 项。用其 `baseUrl` 保留完整协议、IP 与端口。纯 LAN 结果的 `source` 是 `lan`，只证明该地址返回极客版网页。多个结果请按实际设备与网页核对；没有结果重新检查同网、机型和端口。
+4. 用户确认家庭和设备后，优先运行 `xgg cloud gateway login --did "$GATEWAY_DID" --base-url "$GATEWAY_URL"`。若云端取码不可用，再按人工回退步骤使用当次六位码。最后 `xgg status --base-url "$GATEWAY_URL"` 看 `live: true`。
 
 ## 云端找不到时的人工兜底
 
