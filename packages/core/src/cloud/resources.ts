@@ -6,6 +6,7 @@ import {
   CloudConsumablesResult,
   CloudDevice,
   CloudDevicesResult,
+  CloudHomeRoomsPage,
   CloudHomesResult,
   CloudPropertiesResult,
   CloudRunSceneResult,
@@ -34,6 +35,7 @@ export const CLOUD_HOME_LIST_REQUEST = {
   app_ver: 7,
   plat_form: 0,
 } as const;
+export const CLOUD_HOME_ROOMS_PAGE_PATH = '/v2/homeroom/get_dev_room_page';
 
 export interface DeviceSelector {
   did?: string;
@@ -78,6 +80,7 @@ export interface CloudAction {
   inputs: CloudProperty[];
 }
 export type CloudDeviceSummary = z.infer<typeof CloudDevice> & {
+  groupMembers?: string[];
   home?: string;
   room?: string;
   room_id?: string;
@@ -226,7 +229,12 @@ export class CloudClient {
   private readonly now: () => number;
   private readonly deviceCacheTtlMs: number;
   private readonly specCacheTtlMs: number;
-  private homeCache: CacheEntry<z.infer<typeof CloudHomesResult>['homelist']> | undefined;
+  private homeCache:
+    | CacheEntry<{
+        homes: z.infer<typeof CloudHomesResult>['homelist'];
+        roomAssignmentsComplete: boolean;
+      }>
+    | undefined;
   private readonly deviceCache = new Map<string, CacheEntry<CloudDeviceSummary[]>>();
   private readonly specCache = new Map<string, CacheEntry<CloudSpec>>();
 
@@ -254,15 +262,53 @@ export class CloudClient {
   }
 
   async listHomes() {
+    return (await this.homeDirectory()).homes;
+  }
+
+  async roomAssignmentsComplete() {
+    return (await this.homeDirectory()).roomAssignmentsComplete;
+  }
+
+  private async homeDirectory() {
     const cached = this.cached(this.homeCache);
     if (cached !== undefined) return cached;
     const raw = await this.transport.request(CLOUD_HOME_LIST_PATH, CLOUD_HOME_LIST_REQUEST);
-    const homes = parse(CloudHomesResult, raw, 'homes').homelist;
+    const first = parse(CloudHomesResult, raw, 'homes');
+    const homes = first.homelist;
+    let hasMore = first.has_more === true;
+    let cursor = first.max_id;
+    let assignmentsRecognized = true;
+    const seen = new Set<string>();
+    while (hasMore && cursor && !seen.has(cursor) && seen.size < 100) {
+      seen.add(cursor);
+      const result = await this.transport
+        .request(CLOUD_HOME_ROOMS_PAGE_PATH, {
+          start_id: cursor,
+          limit: 150,
+        })
+        .then(
+          (page) => CloudHomeRoomsPage.safeParse(page),
+          () => undefined,
+        );
+      if (!result?.success) break;
+      for (const entry of result.data.info) {
+        const home = homes.find(({ id }) => id === entry.id);
+        if (!home) continue;
+        for (const entryRoom of entry.roomlist ?? []) {
+          const room = home.roomlist?.find(({ id }) => id === entryRoom.id);
+          if (room) room.dids = [...new Set([...(room.dids ?? []), ...(entryRoom.dids ?? [])])];
+          else if (entryRoom.dids?.length) assignmentsRecognized = false;
+        }
+      }
+      hasMore = result.data.has_more;
+      cursor = result.data.max_id;
+    }
+    const value = { homes, roomAssignmentsComplete: !hasMore && assignmentsRecognized };
     this.homeCache = {
       expiresAt: this.now() + this.deviceCacheTtlMs,
-      value: structuredClone(homes),
+      value: structuredClone(value),
     };
-    return homes;
+    return value;
   }
 
   private async homes(homeId?: string) {
@@ -299,6 +345,8 @@ export class CloudClient {
         });
         const result = parse(CloudDevicesResult, raw, 'devices');
         for (const device of result.device_info) {
+          if (device.home_id !== undefined && device.home_id !== home.id)
+            malformed('Cloud device identity conflicts with selected home');
           if (!devices.has(device.did)) {
             const rooms = home.roomlist?.filter((room) => room.dids?.includes(device.did)) ?? [];
             // Conflicting room assignments are left unresolved instead of choosing a room.

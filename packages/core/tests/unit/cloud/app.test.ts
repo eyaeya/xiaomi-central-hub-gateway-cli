@@ -119,6 +119,9 @@ function fake(tca = sample('tca'), publishSpec = true) {
           details.scene_info_list.find(
             (row: { scene_id: number }) => row.scene_id === Number(body.scene_id),
           ).enable = body.enable;
+          simple.auto_scene_info_list.find(
+            (row: { scene_id: number }) => row.scene_id === Number(body.scene_id),
+          ).enable = body.enable;
           return true;
         default:
           throw new Error('unexpected fake route');
@@ -225,6 +228,52 @@ function memoryStudy() {
 }
 
 describe('Mi Home App workflows', () => {
+  it('retains direct and referenced action targets alongside known device inputs', async () => {
+    const { api, details } = fake();
+    const [manual, automation] = details.scene_info_list;
+    const input = (did: string) => ({ src: 'device', did, key: 'prop.2.1', protocol_type: 2 });
+    manual.scene_action = {
+      actions: [{ type: 0, payload_json: { did: 'scene-device', command: 'action' } }],
+    };
+    automation.scene_trigger = { triggers: [input('trigger-device')] };
+    automation.scene_condition = { conditions: [input('condition-device')] };
+    automation.scene_action = {
+      actions: [
+        { type: 2, payload_json: { scene_id: '1' } },
+        {
+          type: 4,
+          payload_json: {
+            command: 'special_command',
+            device_name: 'All',
+            delay_time: 0,
+            value: { command_type: 'light-close' },
+          },
+        },
+        {
+          type: 0,
+          payload_json: {
+            did: 'first-write',
+            command: 'set_properties',
+            value: [{ did: 'second-write', siid: 2, piid: 1, value: true }],
+          },
+        },
+      ],
+    };
+    automation.scene_else_action = {
+      actions: [{ type: 0, payload_json: { did: 'else-device', command: 'action' } }],
+    };
+    expect(await api.view('1', '2', 'automation')).toMatchObject({
+      deviceIds: [],
+      issues: ['category-scope-unresolved'],
+      deviceUsage: {
+        trigger: ['trigger-device'],
+        condition: ['condition-device'],
+        action: ['first-write', 'second-write', 'else-device'],
+        sceneAction: ['scene-device'],
+      },
+    });
+  });
+
   it('validates raw daily template literals without coercing them', async () => {
     const store = new SessionStore({ path: 'unused' });
     const baseUrl = 'http://gateway.test';
@@ -1382,20 +1431,22 @@ describe('Mi Home App workflows', () => {
   });
 
   it.each([
-    [{}, true],
-    [{ room_id: 1001 }, false],
-    [{ command_type: 'curtain-open' }, false],
-    [{ filter_dids: ['curtain-a'] }, false],
-    [{ value_json: 22 }, false],
+    [{}, 5, true],
+    [{}, 0, false],
+    [{ room_id: 1001 }, 5, false],
+    [{ command_type: 'curtain-open' }, 5, false],
+    [{ filter_dids: ['curtain-a'] }, 5, false],
+    [{ value_json: 22 }, 5, false],
     [
       {
         sub_command_list: [{ sub_command_type: 'light-brightness', value_type: 1, value_json: 50 }],
       },
+      5,
       false,
     ],
   ] as const)(
     'matches category readback by command, scope and parameters (%j)',
-    async (change, confirmed) => {
+    async (change, delay, confirmed) => {
       const { api, request, details } = fakeCategory();
       const plan = await prepareAppScene(
         api,
@@ -1404,7 +1455,7 @@ describe('Mi Home App workflows', () => {
         {
           name: '示例品类读回',
           trigger: { type: 'daily', at: '07:00' },
-          actions: [{ category: { commandType: 'curtain-position', value: 50 } }],
+          actions: [{ category: { commandType: 'curtain-position', value: 50 }, delaySeconds: 5 }],
         },
         '1',
       );
@@ -1416,6 +1467,7 @@ describe('Mi Home App workflows', () => {
           const [action] = details.scene_info_list.at(-1).scene_action.actions;
           action.name = '服务端标签';
           action.payload_json.device_name = '改写后的品类标签';
+          action.payload_json.delay_time = delay;
           Object.assign(action.payload_json.value, change);
         }
         return response;
@@ -1672,6 +1724,13 @@ describe('Mi Home App workflows', () => {
       clock.mockReturnValue(Date.UTC(2026, 0, 1, 4, 1));
       const second = await prepareAppScene(api, '1', 'automation', input, '1');
       expect(second.planId).toBe(first.planId);
+      location.latitude += 10;
+      const changed = await prepareAppScene(api, '1', 'automation', input, '1');
+      expect(changed.planId).not.toBe(first.planId);
+      await expect(applyAppScene(api, changed, first.planId, vi.fn())).rejects.toMatchObject({
+        code: 'CONFIG',
+      });
+      location.latitude = 11.2345;
       expect(first.body.scene_trigger).not.toEqual(second.body.scene_trigger);
       expect(second.body).toMatchObject({
         scene_trigger: {
@@ -1722,6 +1781,48 @@ describe('Mi Home App workflows', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it('reports an unconfirmed weather save when the service changes a private location', async () => {
+    const { api, request, details } = fake();
+    const original = request.getMockImplementation();
+    if (!original) throw new Error('Missing fake implementation');
+    request.mockImplementation(async (path, body, opts) => {
+      if (path === '/v2/homeroom/gethome_merged')
+        return {
+          homelist: [
+            {
+              id: 1,
+              uid: 1,
+              name: 'Example',
+              address: 'PRIVATE_MARKER',
+              latitude: 1.1,
+              longitude: 2.2,
+            },
+          ],
+        };
+      const out = await original(path, structuredClone(body), opts);
+      if (path.endsWith('/Edit'))
+        details.scene_info_list.at(-1).scene_trigger.triggers[0].extra_json.latitude = 3.3;
+      return out;
+    });
+    const plan = await prepareAppScene(
+      api,
+      '1',
+      'automation',
+      {
+        name: 'Weather test',
+        trigger: { type: 'weather', weather: { event: 'sunrise' } },
+        actions: [{ notify: { text: 'Example' } }],
+      },
+      '1',
+    );
+    const save = vi.fn(async () => 'snapshot');
+    const error = await applyAppScene(api, plan, plan.planId, save).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'NOT_CONFIRMED' });
+    expect(JSON.stringify([error, save.mock.calls, appPlanPreview(plan)])).not.toMatch(
+      /PRIVATE_MARKER|latitude|longtitude/,
+    );
   });
 
   it('previews notification, voice and calendar selections while rejecting unproved combinations', async () => {
@@ -1935,6 +2036,45 @@ describe('Mi Home App workflows', () => {
     });
   });
 
+  it('refuses to resend opaque large numbers in an existing App definition', async () => {
+    const { api, request, details } = fake();
+    details.scene_info_list[1].tags = { opaque: Number.MAX_SAFE_INTEGER + 2 };
+    await expect(
+      prepareAppAutomationIdentity(api, '1', '2', {
+        operation: 'rename',
+        name: 'Example replacement name',
+      }),
+    ).rejects.toMatchObject({ code: 'SCHEMA' });
+    expect(request.mock.calls.filter(([path]) => path.endsWith('/Edit'))).toHaveLength(0);
+  });
+
+  it.each(['changed', 'added', 'removed'] as const)(
+    'detects opaque metadata %s during rename',
+    async (change) => {
+      const { api, request, details } = fake();
+      details.scene_info_list[1].tags = { initial: true };
+      const plan = await prepareAppAutomationIdentity(api, '1', '2', {
+        operation: 'rename',
+        name: 'Example replacement name',
+      });
+      const original = request.getMockImplementation();
+      if (!original) throw new Error('Missing fake implementation');
+      request.mockImplementation(async (path, body, opts) => {
+        const out = await original(path, body, opts);
+        if (path.endsWith('/Edit')) {
+          const row = details.scene_info_list[1];
+          if (change === 'changed') row.tags.initial = false;
+          if (change === 'added') row.opaqueBehavior = true;
+          if (change === 'removed') Reflect.deleteProperty(row, 'tags');
+        }
+        return out;
+      });
+      await expect(
+        applyAppAutomationIdentity(api, plan, plan.planId, async () => null),
+      ).rejects.toMatchObject({ code: 'NOT_CONFIRMED' });
+    },
+  );
+
   it('rejects a stale mutation review before snapshots and blocks targeting a different scene type', async () => {
     const { api, details, request } = fake();
     const plan = await prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
@@ -2128,6 +2268,17 @@ describe('Mi Home App workflows', () => {
       changed: false,
     });
     expect(snapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses to enable from a summary when the exact full definition is absent', async () => {
+    const { api, request, details } = fake();
+    details.scene_info_list.pop();
+    const save = vi.fn(async () => null);
+    await expect(setAppAutomationEnabled(api, '1', '2', true, save)).rejects.toMatchObject({
+      code: 'SCHEMA',
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(request.mock.calls.filter(([path]) => path.endsWith('/SetSceneStatus'))).toHaveLength(0);
   });
 
   it('returns App execution placement from the applicable readback for changes and no-ops', async () => {

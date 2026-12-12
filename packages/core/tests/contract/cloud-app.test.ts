@@ -92,6 +92,7 @@ describe('Mi Home App synthetic response contracts', () => {
     const category = (section: unknown) =>
       appCategoryFields((asObject(section)?.actions as unknown[])[0]);
     expect(category(row?.scene_action)).toEqual({
+      delay_time: 0,
       command_type: 'light-open',
       room_id: '1001',
       filter_dids: [],
@@ -103,6 +104,7 @@ describe('Mi Home App synthetic response contracts', () => {
       ],
     });
     expect(category(row?.scene_else_action)).toEqual({
+      delay_time: 0,
       command_type: 'curtain-position',
       room_id: undefined,
       filter_dids: [],

@@ -134,7 +134,7 @@ test('root and npm READMEs require one complete CLI plus Skill installation flow
   ];
   const requiredFragments = [
     'npm install -g @eyaeya/xgg-cli@latest',
-    'eyaeya/xiaomi-central-hub-gateway-cli@v${XGG_VERSION}',
+    '$(npm root -g)/@eyaeya/xgg-cli',
     '--global --all',
     'npx --yes skills list --global --json',
     'skills.find((item) => item.name === "xgg-rule-authoring")',

@@ -1,6 +1,6 @@
 # 米家 App 自动化
 
-这份指南面向只安装了 npm 版 `xgg` 与本 Skill 的 Agent。先检查 `xgg cloud automation --help`。新建语法从 `xgg 3.4.0` 起适用，管理已有规则时使用列出 `edit`、`rename`、`delete` 的版本。需要填写 JSON 时，打开 [App 规则输入与示例](app-rule-schema.md)。
+这份指南面向只安装了 npm 版 `xgg` 与本 Skill 的 Agent。先检查 `xgg cloud automation --help`。新建语法从 `xgg 3.4.0` 起适用。编辑、改名、删除和按设备角色排障使用 `xgg 3.5.0` 或更高版本。需要填写 JSON 时，打开 [App 规则输入与示例](app-rule-schema.md)。
 
 ## 选定创建目标
 
@@ -105,7 +105,11 @@ xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_
 
 `TEST_START` 用 ISO 时间或秒级 Unix 时间。App 日志可加 `--until "$TEST_END"`、`--device "$DID"` 或 `--max-pages <页数>`。分开读 `records`、`unmatchedCandidates`、`gaps` 和可能出现的 `continuations`。覆盖不完整时先缩小到相关设备和已知发生时段，再按需要调整页数。缺口与未匹配记录要在结论中保留。
 
-`diagnose` 用 `--rule-id "$RULE_ID"` 按精确 ID 找，或用 `--name "$RULE_NAME"` 查名称，`--device "$DID"` 查已解析的作用设备。要同时看网关时，复用已核实的 `--gateway-did`、`--base-url` 和自定义 `--session-file`。先检查 `app.available`、`gateway.available` 及各自的错误和覆盖，再读 `rows` 和 `history`。重合设备看 `overlappingDeviceIds`，它只是来自已读取定义的线索。按设备找不到的品类或未知作用范围规则可按规则名或 ID 复查。未给 `--since` 时主要看配置。
+`diagnose` 用 `--rule-id "$RULE_ID"` 按精确 ID 找，或用 `--name "$RULE_NAME"` 查名称。查某台设备时，先用所选家庭的 `cloud device list` 和极客版 `device list` 核对 DID，再运行 `xgg automation diagnose --home-id "$HOME_ID" --device "$DID"`。要指定已核实中枢，传 `--gateway-did`，并复用实际管理地址及自定义会话文件。
+
+先看 `app.available`、`gateway.available` 和查询覆盖，再看 `rows[].deviceMatches`。App 会说明设备是触发、条件还是动作目标，以及是直接命中、经手动场景、经同家庭设备组，还是两者都有。极客版区分监听、主动查询和动作。只有双方定义写的是同一精确动作 DID，才列入 `overlappingDeviceIds`。设备组命中证明配置关联，运行用日志或设备直读验收。
+
+检查 `app.configurationCoverage.issueCounts`、`groupMembership` 和网关 `inspected/candidates`。品类、未知卡片、未读详情可能限制覆盖。结果为空且覆盖不足时，按名称或 ID 复查目标定义。排查换设备时，先把相关规则及手动场景列给用户，再逐条核对替代设备的规格和 App 卡片。`--since` 加入运行证据。按设备过滤时，App 历史查询仍以所选 DID 为范围。
 
 读定义时先看 `scene.structure` 的触发、条件和两个分支，再看 `references`、`issues`。手动场景引用可展开实际动作设备，缺失、循环或未知卡片会留下证据提示。自动化开关只启用或停用目标规则。读到 `unverified` 时保留原值并说明读回边界。定位、天气及带账号信息的智能感知标识可能含 `redacted`。
 

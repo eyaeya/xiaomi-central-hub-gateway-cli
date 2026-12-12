@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     setProperty: vi.fn(),
     action: vi.fn(),
     listHomes: vi.fn(),
+    roomAssignmentsComplete: vi.fn(),
     listScenes: vi.fn(),
     runScene: vi.fn(),
     listConsumables: vi.fn(),
@@ -289,6 +290,7 @@ describe('cloud CLI', () => {
   it('routes remaining discovery commands and statistics', async () => {
     mocks.api.deviceSpec.mockResolvedValue({ properties: [] });
     mocks.api.listHomes.mockResolvedValue([]);
+    mocks.api.roomAssignmentsComplete.mockResolvedValue(false);
     mocks.api.listScenes.mockResolvedValue([]);
     mocks.api.listConsumables.mockResolvedValue([]);
     mocks.api.statistics.mockResolvedValue([]);
@@ -311,6 +313,7 @@ describe('cloud CLI', () => {
     ]);
     expect(mocks.api.deviceSpec).toHaveBeenCalledWith({ did: 'test-device' });
     expect(mocks.api.listHomes).toHaveBeenCalledTimes(1);
+    expect(mocks.api.roomAssignmentsComplete).toHaveBeenCalledTimes(1);
     expect(mocks.api.listScenes).toHaveBeenCalledWith('home-test');
     expect(mocks.api.listConsumables).toHaveBeenCalledWith(undefined);
     expect(mocks.api.statistics).toHaveBeenCalledWith({

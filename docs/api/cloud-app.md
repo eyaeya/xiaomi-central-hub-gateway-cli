@@ -20,6 +20,8 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 
 ### 读取本地执行卡片
 
+`automation diagnose --device <DID>` 用精确 DID 查找已识别的设备参与角色。App 区分触发、条件、直接动作和经手动场景的动作，极客版区分监听、查询和动作。App 通过同家庭设备清单的显式成员关系补充一层设备组命中。品类作用、未知卡片、未读详情和未取得的组成员关系都可能留下覆盖缺口。具体证据看 `configurationCoverage`、规则的 `issues` 和 `deviceMatches`。日志窗沿用所选 DID 的分页范围。 `overlappingDeviceIds` 只对照两侧配置中同一精确动作 DID。
+
 `GetSceneList` 的详情段接受对象或 JSON 字符串。详情输出保留原有 `scene.definition` 投影，并在 `scene.structure` 中分别列出 `triggers`、`conditions`、`actions` 和 `elseActions`。以下载荷契约与 `details-local-cards-synthetic.json` 一起验收。
 
 | 动作 | 读取规则 |
@@ -62,6 +64,8 @@ App 动作 `{ "automationId": "<AUTOMATION_ID>", "setEnabled": false, "delaySeco
 编辑从严格输入构建全新的规则定义，应用到原 ID。改名复用完整的原始详情，仅更新名称及必要请求字段，并核对创建时间、启用状态和原有动作定义。执行位置继续由服务端判定。删除计划包含可解析的引用，确认要求同家庭的场景清单和详情读回均没有该 ID。
 
 写前在 App 家庭锁内核对最新读回、版本与计划。原始定义使用当前授权材料生成带密钥的确认摘要，快照保存脱敏的旧定义和请求摘要。原始规则中的位置和其他私密字段保留在内存中的回传对象。App 的外部编辑不参与 CLI 本地锁，应用结果用同一精确 ID 确认。对于不确定回执，先执行只读核对。历史或其他业务规则的 App 原始字段无需传给 Agent。
+
+编辑和改名拒绝无法无损回传的数值。原有的保留元数据经写后核对，执行方、更新时间和其他明确由服务端分配的字段允许运行时变化。启停在提交前核实概要与完整定义，提交后核实两份证据。房间品类预览会拒绝不完整的房间归属，品类写后比较包含动作延时。
 
 ### 品类动作创建
 
@@ -109,5 +113,6 @@ App 自动化主分支接受 `{loop: {intervalMinutes, count}, actions: [{did, c
 - 语音触发输入 `{"type":"voice","phrase":"验证本地排程"}`。短语限 64 字符，用常见词，并用真人语音验证。
 - 天气触发用 `{"type":"weather","weather":{"event":"sunset","weekdays":[2,4]}}`，或 `{"type":"weather","weather":{"event":"temperature","direction":"rises-to","threshold":28}}`。`sunrise` 和 `sunset` 的星期和节假日互斥。阈值支持摄氏温度、相对湿度和 `aqi`，其中 App 将 `aqi` 描述为室外 PM2.5 浓度。偏移固定为零。
 - 天气用独立的家庭位置读取，写入使用 App 拼法 `longtitude`。公开家庭、计划预览、快照和错误保持脱敏。日出日落的真实时刻需要运行证据，占位 cron 不参与计划 ID 或语义校验。
+- 天气创建和编辑的计划绑定带密钥的位置摘要，换地址或坐标会要求重新确认。写后单独核对实际位置和触发配置。Core 调用方通过 `AppAutomationClient` 的 `mutationKey` 选项提供当前米家认证密钥，CLI 自动传入。公开结果没有位置或单独的私有摘要。
 
 `cloud automation cards --all --home-id <HOME_ID>` 浏览家庭内设备的卡片。分页使用 `query_type: 2` 和空 DID 列表，报告每台设备的 `catalogueSource`，缺失设备回退逐台查询。指定 `--did` 及写入前重新验证仍使用 `query_type: 1`。全家庭查询最多 25 页，检测重复游标。

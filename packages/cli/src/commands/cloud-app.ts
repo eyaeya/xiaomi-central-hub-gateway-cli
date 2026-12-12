@@ -165,10 +165,9 @@ function attachAuthoring(
         const baseClient = appClient(cmd);
         await baseClient.home(opts.homeId);
         const credentials = await readCloudCredentials(runtimeOptions(opts));
-        const client =
-          verb === 'edit'
-            ? new AppAutomationClient(baseClient.transport, { mutationKey: credentials.ssecurity })
-            : baseClient;
+        const client = new AppAutomationClient(baseClient.transport, {
+          mutationKey: credentials.ssecurity,
+        });
         const actor = credentials.userId ?? '';
         const options = { allowUnboundedLoop: opts.allowUnboundedLoop === true };
         const prepare = () =>

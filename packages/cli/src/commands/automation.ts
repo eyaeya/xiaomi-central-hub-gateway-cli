@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {
   type AppAutomationClient,
+  type AppSceneView,
   ConfigError,
   DeviceSpecSchema,
   XggError,
@@ -128,16 +129,51 @@ function withGateway(cmd: Command) {
     .option('--session-file <path>', 'existing gateway session file');
 }
 
-function outputDeviceIds(nodes: readonly unknown[]): string[] {
-  return [
-    ...new Set(
-      nodes.flatMap((raw) => {
-        const node = asObject(raw);
-        const did = asObject(node?.props)?.did;
-        return node?.type === 'deviceOutput' && typeof did === 'string' ? [did] : [];
-      }),
-    ),
-  ];
+type DeviceMatch = {
+  role: 'trigger' | 'condition' | 'query' | 'action';
+  via: 'direct' | 'scene' | 'group' | 'scene-and-group';
+  groupDid?: string;
+};
+
+function appDeviceMatches(
+  usage: AppSceneView['deviceUsage'],
+  device: string,
+  groupDids: ReadonlySet<string>,
+): DeviceMatch[] {
+  const roles = ['trigger', 'condition', 'action', 'sceneAction'] as const;
+  return roles.flatMap((key) =>
+    usage[key].flatMap((did): DeviceMatch[] => {
+      const role = key === 'sceneAction' ? 'action' : key;
+      const viaScene = key === 'sceneAction';
+      if (did === device) return [{ role, via: viaScene ? 'scene' : 'direct' }];
+      if (groupDids.has(did))
+        return [{ role, via: viaScene ? 'scene-and-group' : 'group', groupDid: did }];
+      return [];
+    }),
+  );
+}
+
+function gatewayDeviceUsage(nodes: readonly unknown[]) {
+  const usage = { trigger: new Set<string>(), query: new Set<string>(), action: new Set<string>() };
+  for (const raw of nodes) {
+    const node = asObject(raw);
+    const did = asObject(node?.props)?.did;
+    if (typeof did !== 'string') continue;
+    switch (node?.type) {
+      case 'deviceOutput':
+        usage.action.add(did);
+        break;
+      case 'deviceGet':
+      case 'deviceGetSetVar':
+        usage.query.add(did);
+        break;
+      case 'deviceInput':
+      case 'deviceInputSetVar':
+        usage.trigger.add(did);
+        break;
+    }
+  }
+  return { trigger: [...usage.trigger], query: [...usage.query], action: [...usage.action] };
 }
 
 async function diagnosis(api: AppAutomationClient, opts: Options) {
@@ -148,15 +184,32 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
   const since = opts.since ? epochSeconds(opts.since, '--since') : undefined;
   const until = opts.until ? epochSeconds(opts.until, '--until') : Math.floor(Date.now() / 1000);
   if (since !== undefined && until < since) throw new ConfigError('The time window is reversed');
-  const select = (row: { id: string; name: string; deviceIds: string[] }) =>
+  const select = (row: { id: string; name: string }) =>
     (!opts.ruleId || row.id === opts.ruleId) &&
-    (!opts.name || row.name.toLocaleLowerCase().includes(opts.name.toLocaleLowerCase())) &&
-    (!opts.device || row.deviceIds.includes(opts.device));
+    (!opts.name || row.name.toLocaleLowerCase().includes(opts.name.toLocaleLowerCase()));
   const [app, hub] = await Promise.all([
     (async () => {
       try {
-        const scenes = await api.views(opts.homeId);
-        const rows = scenes.filter(select);
+        const device = opts.device;
+        const [scenes, inventory] = await Promise.all([
+          api.views(opts.homeId),
+          device ? api.devices.listDevices(opts.homeId).catch(() => null) : null,
+        ]);
+        const groups = inventory?.filter((item) => item.did.startsWith('group.'));
+        const groupDids = new Set(
+          groups?.flatMap((group) =>
+            device && group.groupMembers?.includes(device) ? [group.did] : [],
+          ),
+        );
+        const matching = scenes.filter(select);
+        const rows = matching.flatMap((row) => {
+          if (!device) return [row];
+          const deviceMatches = appDeviceMatches(row.deviceUsage, device, groupDids);
+          return deviceMatches.length ? [{ ...row, deviceMatches }] : [];
+        });
+        const issueCounts = new Map<string, number>();
+        for (const row of matching)
+          for (const issue of row.issues) issueCounts.set(issue, (issueCounts.get(issue) ?? 0) + 1);
         const log =
           since === undefined
             ? null
@@ -178,6 +231,17 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
           source: 'app',
           available: true,
           rows,
+          configurationCoverage: {
+            inspected: matching.length,
+            issueCounts: Object.fromEntries(issueCounts),
+            ...(device && {
+              groupMembership: !groups
+                ? 'unavailable'
+                : groups.some((group) => group.groupMembers === undefined)
+                  ? 'partial'
+                  : 'available',
+            }),
+          },
           history:
             log && 'records' in log
               ? {
@@ -199,24 +263,28 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
       try {
         const gateway = await scopedGateway(api, opts);
         const all = await listRules(gateway.deps);
-        const matches = all.filter(
-          (row) =>
-            (!opts.ruleId || row.id === opts.ruleId) &&
-            (!opts.name ||
-              row.userData.name.toLocaleLowerCase().includes(opts.name.toLocaleLowerCase())),
-        );
+        const matches = all.filter((row) => select({ id: row.id, name: row.userData.name }));
         const rows = [];
         const issues: { id: string; code: string }[] = [];
         for (const cfg of matches.slice(0, 100)) {
           try {
             const graph = await getRule(cfg.id, gateway.deps);
+            const deviceUsage = gatewayDeviceUsage(graph.nodes);
+            const device = opts.device;
+            const deviceMatches = device
+              ? (['trigger', 'query', 'action'] as const)
+                  .filter((role) => deviceUsage[role].includes(device))
+                  .map((role) => ({ role, via: 'direct' as const }))
+              : undefined;
             const row = {
               id: cfg.id,
               name: cfg.userData.name,
               enabled: cfg.enable,
-              deviceIds: outputDeviceIds(graph.nodes),
+              deviceIds: deviceUsage.action,
+              deviceUsage,
+              ...(deviceMatches && { deviceMatches }),
             };
-            if (select(row)) rows.push(row);
+            if (!deviceMatches || deviceMatches.length) rows.push(row);
           } catch (error) {
             issues.push({ id: cfg.id, code: codeOf(error) });
           }
@@ -260,9 +328,11 @@ async function diagnosis(api: AppAutomationClient, opts: Options) {
     ...(since !== undefined && { since, until }),
     app,
     gateway: hub,
-    overlappingDeviceIds: [...new Set(app.rows.flatMap((row) => row.deviceIds))].filter((did) =>
-      hubDevices.has(did),
-    ),
+    overlappingDeviceIds: [
+      ...new Set(
+        app.rows.flatMap(({ deviceUsage }) => [...deviceUsage.action, ...deviceUsage.sceneAction]),
+      ),
+    ].filter((did) => hubDevices.has(did)),
   };
 }
 
@@ -444,7 +514,10 @@ export function automationCommand() {
   withGateway(home(command.command('diagnose')))
     .option('--rule-id <id>', 'exact rule or scene ID')
     .option('--name <text>', 'rule name filter')
-    .option('--device <did>', 'rules controlling this device')
+    .option(
+      '--device <did>',
+      'find the exact device in rule inputs and actions, including known App group and scene links',
+    )
     .option('--since <time>', 'start of runtime evidence window')
     .option('--until <time>', 'end of runtime evidence window')
     .action(

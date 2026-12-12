@@ -1,0 +1,18 @@
+{
+  "has_more": false,
+  "max_id": "",
+  "info": [
+    {
+      "id": 101,
+      "roomlist": [
+        {
+          "id": 201,
+          "dids": [
+            "device-other"
+          ],
+          "address": "SYNTHETIC_PRIVATE_LOCATION"
+        }
+      ]
+    }
+  ]
+}

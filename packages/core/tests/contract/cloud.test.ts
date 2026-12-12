@@ -5,6 +5,7 @@ import {
   CloudActionResult,
   CloudConsumablesResult,
   CloudDevicesResult,
+  CloudHomeRoomsPage,
   CloudHomesResult,
   CloudPropertiesResult,
   CloudRunSceneResult,
@@ -17,6 +18,7 @@ import {
 const fixtures = new URL('../../../../fixtures/responses/cloud/', import.meta.url);
 const contracts: Record<string, ZodTypeAny> = {
   homes: CloudHomesResult,
+  'home-rooms-page': CloudHomeRoomsPage,
   devices: CloudDevicesResult,
   'shared-devices': CloudSharedDevicesResult,
   spec: CloudSpecResult,
@@ -57,6 +59,16 @@ describe('Cloud resource contracts (synthetic, live evidence is separate)', () =
     expect(CloudHomesResult.parse(read('homes')).homelist[0]?.roomlist?.[0]?.dids).toEqual([
       'device-demo',
     ]);
+    expect(CloudHomeRoomsPage.parse(read('home-rooms-page')).info[0]).toEqual({
+      id: '101',
+      roomlist: [{ id: '201', dids: ['device-other'] }],
+    });
+    expect(CloudDevicesResult.parse(read('devices')).device_info[1]).toEqual({
+      did: 'group.demo',
+      name: 'Example lamp group',
+      model: 'example.group.v1',
+      groupMembers: ['device-demo'],
+    });
     expect(CloudPropertiesResult.parse(read('property-get'))[0]?.updateTime).toBe(100);
     expect(CloudSpecResult.parse(read('spec')).services[0]?.properties[0]?.comment).toBe(
       '示例开关',

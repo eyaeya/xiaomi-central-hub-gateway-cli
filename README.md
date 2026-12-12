@@ -21,11 +21,11 @@
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。npm 包：[`@eyaeya/xgg-cli`](https://www.npmjs.com/package/@eyaeya/xgg-cli)、[`@eyaeya/xgg-core`](https://www.npmjs.com/package/@eyaeya/xgg-core)。
 
-## v3.4.0：扩展米家 App 自动化
+## v3.5.0 管理米家 App 自动化及排查设备关联
 
-读取循环、品类动作、通知和语音或天气触发器。创建支持属性状态维持、开启或关闭另一条自动化、厂商固定值卡、品类快捷开关、循环、通知和日历筛选。命令 `xgg cloud automation cards --all` 可浏览同一家庭的卡片，按需回退逐台查询。
+在同一家庭按精确规则 ID 预览、确认并编辑、改名或删除 App 自动化。跨侧诊断按设备区分触发、条件、查询和动作，能显示经由手动场景或 App 设备组的关联。房间归属支持米家续页。
 
-Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.4.0/skills/xgg-rule-authoring/references/app-automation.md) 开始，核对影响范围、预览并确认后再保存为停用。执行位置表示存储元数据。天气触发的实际时刻需结合运行证据。
+Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.5.0/skills/xgg-rule-authoring/references/app-automation.md) 查看流程与 JSON。未指定侧且极客版可以实现完整需求时，优先使用极客版。完整 Skill 已随 npm 包分发。
 
 ## v3.3.2：用米极桥把 App 生态设备接入极客版
 
@@ -363,7 +363,7 @@ npm 包虽然携带 Skill 的完整离线副本，但 **`npm install` 不会把�
 要求：
 
 - Node.js 20.11 或更高版本。
-- `npm`，以及可访问的 npm registry；使用下面的 GitHub Skill 安装流程时还需要 `npx`、Git 与 GitHub 网络。GitHub 不可达时可按后面的手动回退安装随包 Skill。
+- `npm`，以及可访问的 npm registry；使用 `npx` 从已安装的 npm 包注册 Skill。无法使用 skills CLI 时可按后面的手动回退复制随包 Skill。
 - 安装完成后优先用米家 App 扫码授权，随后由 Agent 按目标 DID 自主取码登录中枢。网关功能仍要求本机可以访问其局域网地址；自动取码不可用时才需要用户手动提供六位码，Agent 不应提前索取。
 
 ### 推荐：完整安装 CLI 与 Skill
@@ -383,8 +383,8 @@ npm install -g @eyaeya/xgg-cli@latest
 XGG_VERSION="$(xgg --version)"
 printf 'xgg=%s\n' "$XGG_VERSION"
 npx --yes skills add \
-  "eyaeya/xiaomi-central-hub-gateway-cli@v${XGG_VERSION}" \
-  --global --all
+  "$(npm root -g)/@eyaeya/xgg-cli" \
+  --skill xgg-rule-authoring --global --all --yes
 
 xgg --help >/dev/null
 npx --yes skills list --global --json | node -e '
@@ -412,7 +412,7 @@ process.stdin.on("end", () => {
 '
 ```
 
-`npx --yes` 跳过 npx 自身的安装确认；`--global --all` 会把仓库中的 Skill 非交互地安装给所有受支持的 Agent。命令按已安装的 `xgg` 版本锁定同名 Git tag，避免 npm `latest` 与 GitHub `main` 暂时不同步时装入不匹配的 Skill。
+`npx --yes` 跳过 npx 自身的安装确认；`--global --all` 会把仓库中的 Skill 非交互地安装给所有受支持的 Agent。Skill 源是同一个已安装的 npm 包，版本随本机 CLI。
 
 Agent 只有在以下条件全部成立后才能报告安装成功：
 
@@ -450,13 +450,12 @@ v3.2.1 起，已有发布标记的 Agent Skill 副本从已安装包离线同步
 
 符合条件的查询在 registry 冷却期内或离线时也会修复本地 Skill，`XGG_AUTO_UPDATE=0` 和 CI 关闭自动修复。`xgg update --check` 只检查、不修复；显式 `xgg update` 会在已是最新时修复。3.2.0 自动升级到新版会通过新 CLI 交接在同次查询前同步；旧版显式 `xgg update` 没有交接，首次升级后再运行符合条件的查询或新版 `xgg update`。收到更新提示后，Agent 应重新读取提示路径的入口及相关 references，当前对话中已加载的旧文本不会自行更新。
 
-以下命令用于首次注册、未被发现的安装或显式重装；不是自动更新的前置步骤。重装前仍需保留本地定制。GitHub 不可达时见[手动回退](#无法使用-skills-cli-时的手动回退)。
+以下命令用于首次注册、未被发现的安装或显式重装；不是自动更新的前置步骤。重装前仍需保留本地定制。无法使用 skills CLI 时见[手动回退](#无法使用-skills-cli-时的手动回退)。
 
 ```bash
-XGG_VERSION="$(xgg --version)"
 npx --yes skills add \
-  "eyaeya/xiaomi-central-hub-gateway-cli@v${XGG_VERSION}" \
-  --global --all
+  "$(npm root -g)/@eyaeya/xgg-cli" \
+  --skill xgg-rule-authoring --global --all --yes
 ```
 
 只有在 Node.js 程序里直接复用协议、schema 或 usecase 层时，才需要单独安装 Core SDK：
