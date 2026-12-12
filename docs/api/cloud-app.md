@@ -1,5 +1,6 @@
 # 米家 App 自动化
 
+用户选侧与极客版优先策略见 [随包自动化选侧指南](../../skills/xgg-rule-authoring/references/automation-targets.md)。
 CLI 的用户输入语法和完整示例见 [随包 App 规则输入参考](../../skills/xgg-rule-authoring/references/app-rule-schema.md)。
 
 HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选定的家庭内调用，读写动作使用各自的确认规则。响应 schema 见 `schemas/cloud-app.ts`，脱敏 synthetic 样本见 `fixtures/responses/cloud-app/`，由 `cloud-app.test.ts` 逐项注册。
@@ -10,7 +11,8 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 | `AppSceneService/GetSceneList` | 同上，按 scene ID 合并分类和详情 | `AppSceneDetails` / details |
 | `AppSceneService/GetSceneTCAConfigV3` | `app_version: 13`、家庭和设备列表、游标 | `AppTca` / tca |
 | `/scene/history` | `did` 列表、`command: history`、秒级 `timestamp`、`limit ≤ 50`、`combine: 1` | `AppHistory` / history |
-| `AppSceneService/Edit` | `scene_id: "0"`，已复核动作和条件，`enable: false` | `AppSceneAck` / edit |
+| `AppSceneService/Edit` | 新建用 `scene_id: "0"` 及停用初值。编辑、改名用已有 ID 和完整定义，原启停状态保留 | `AppSceneAck` / edit |
+| `AppSceneService/Delete` | `app_version: 14`、精确 `scene_id`、`home_id`、`owner_uid` | `AppSceneDeleteAck` / delete，最终以两份读回的精确缺失确认 |
 | `AppSceneService/SetSceneStatus` | `app_version: 14`、用户家庭、目标 ID、一致的 `enable` 与 `status` | `AppSceneStatusAck` / status |
 | `/device/rename` | `did`、`newName`、`is_group: false`、`app_version: 1` | `AppRenameAck` / rename |
 
@@ -53,6 +55,13 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 App 动作 `{ "automationId": "<AUTOMATION_ID>", "setEnabled": false, "delaySeconds": 5 }` 关闭指定的同家庭自动化。新信封是 `type: 3`、`id: 0`、`from: 0`，载荷包含 `scene_id`、`enable` 和 `delay_time`，名称取自目标。主分支和否则分支共用此编码。阶段 2 的读回样例见 `details-sustained-toggle-synthetic.json`。
 
 预览的 `automationToggles` 列出目标 ID、名称、当前状态、期望状态、分支和延时。关闭已启用规则时输出 `impact: "disables-enabled-automation"`。计划绑定目标 ID 和名称。写前重查同家庭分类和名称，目标内部定义与当前启停状态可以变化。已有的自开关和相互开关无需展开。创建后，开关动作只核对目标 ID、期望状态和延时，允许服务端改写动作标题及信封其他字段。执行位置由服务端决定，创建请求沿用 `type: 0` 的初始值。
+
+### 原地管理已有 App 自动化
+
+`cloud automation edit|rename|delete <scene-id>` 均先预览，再以同一家庭、同一精确 ID 和确认的计划 ID 提交。
+编辑从严格输入构建全新的规则定义，应用到原 ID。改名复用完整的原始详情，仅更新名称及必要请求字段，并核对创建时间、启用状态和原有动作定义。执行位置继续由服务端判定。删除计划包含可解析的引用，确认要求同家庭的场景清单和详情读回均没有该 ID。
+
+写前在 App 家庭锁内核对最新读回、版本与计划。原始定义使用当前授权材料生成带密钥的确认摘要，快照保存脱敏的旧定义和请求摘要。原始规则中的位置和其他私密字段保留在内存中的回传对象。App 的外部编辑不参与 CLI 本地锁，应用结果用同一精确 ID 确认。对于不确定回执，先执行只读核对。历史或其他业务规则的 App 原始字段无需传给 Agent。
 
 ### 品类动作创建
 

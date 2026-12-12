@@ -7,6 +7,7 @@ import {
   AppLoopMember,
   AppLoopPayload,
 } from '../schemas/cloud-app.js';
+import { APP_SCENE_INTEGER_IDS, parseCloudJson } from './crypto.js';
 
 export type JsonObject = Record<string, unknown>;
 
@@ -21,7 +22,7 @@ export function decodeSection(value: unknown): unknown {
   const trimmed = value.trimStart();
   if (trimmed === 'null' || trimmed.startsWith('{') || trimmed.startsWith('[')) {
     if (value.length > 128 * 1024) throw new Error('section too large');
-    return JSON.parse(value);
+    return parseCloudJson(value, APP_SCENE_INTEGER_IDS);
   }
   return value;
 }

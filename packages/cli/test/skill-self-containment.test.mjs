@@ -12,6 +12,7 @@ const canonicalSkillFiles = [
   'SKILL.md',
   'references/app-automation.md',
   'references/app-rule-schema.md',
+  'references/automation-targets.md',
   'references/cloud-workflows.md',
   'references/device-semantics.md',
   'references/gateway-discovery.md',
@@ -104,6 +105,26 @@ test('App Skill body examples conform to the packaged input schema', async () =>
     const result = AppSceneInput.safeParse(body);
     assert.ok(result.success, `${body.name}: ${result.error?.message ?? ''}`);
   }
+});
+
+test('Skill routes automation by target before teaching either authoring flow', async () => {
+  const entry = await readFile(path.join(skillRoot, 'SKILL.md'), 'utf8');
+  const targets = await readFile(
+    path.join(skillRoot, 'references', 'automation-targets.md'),
+    'utf8',
+  );
+  const routing = entry.split('## 先选自动化执行侧')[1]?.split('\n## ')[0];
+  assert.match(routing ?? '', /极客版优先/);
+  assert.match(routing ?? '', /references\/automation-targets\.md/);
+  assert.match(routing ?? '', /references\/app-automation\.md/);
+  assert.match(routing ?? '', /references\/miji-bridge\.md/);
+  for (const field of [
+    'recommendedTarget',
+    'selectedTarget',
+    'requiresConfirmation',
+    'liveGateway',
+  ])
+    assert.ok(targets.includes(field), `the target guide must explain ${field}`);
 });
 
 test('root and npm READMEs require one complete CLI plus Skill installation flow', async () => {

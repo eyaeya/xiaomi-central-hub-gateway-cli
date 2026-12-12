@@ -6,13 +6,17 @@ import {
   AppAutomationClient,
   ConfigError,
   HabitLearningStudyStore,
+  appAutomationIdentityPreview,
   appCatalogue,
   appHomeCatalogue,
   appPlanPreview,
+  applyAppAutomationIdentity,
   applyAppScene,
   createCloudTransport,
   describeAppCards,
   factualHash,
+  prepareAppAutomationEdit,
+  prepareAppAutomationIdentity,
   prepareAppScene,
   readCloudCredentials,
   renameCloudDevice,
@@ -117,15 +121,33 @@ function output(value: object, opts: AppOptions) {
   emit({ ok: true, source: 'app', ...value }, { pretty: opts.pretty === true });
 }
 
-function attachCreate(group: Command, kind: 'manual' | 'automation') {
-  const create = mutation(home(group.command('create')));
+function appPlanFlags(command: Command, apply: string) {
+  return command
+    .option('--dry-run', 'prepare without writing (the default)')
+    .option('--apply', apply)
+    .option('--confirm-plan-id <sha256>', 'plan ID from the reviewed preview');
+}
+
+function assertAppPlanFlags(opts: AppOptions) {
+  if ((opts.apply && opts.dryRun) || Boolean(opts.apply) !== Boolean(opts.confirmPlanId))
+    throw new ConfigError('Use --dry-run or --apply with --confirm-plan-id');
+}
+
+function attachAuthoring(
+  group: Command,
+  kind: 'manual' | 'automation',
+  verb: 'create' | 'edit' = 'create',
+) {
+  const create = appPlanFlags(
+    mutation(home(group.command(verb === 'edit' ? 'edit <scene-id>' : 'create'))),
+    verb === 'edit'
+      ? 'replace this automation definition and retain its enable state'
+      : 'create a disabled rule after reviewing the preview',
+  );
   if (kind === 'automation')
     create.option('--allow-unbounded-loop', 'explicitly allow a loop with count -1');
   create
     .requiredOption('--body <json-file>', 'JSON definition using App card IDs')
-    .option('--dry-run', 'prepare without writing (the default)')
-    .option('--apply', 'create a disabled rule after reviewing the preview')
-    .option('--confirm-plan-id <sha256>', 'plan ID from the reviewed preview')
     .addHelpText(
       'after',
       '\nDevice triggers and conditions accept durationSeconds on sustained cards. ' +
@@ -134,20 +156,25 @@ function attachCreate(group: Command, kind: 'manual' | 'automation') {
         'App automations also accept notify actions, voice and weather triggers, and active window presets.',
     )
     .action(
-      wrap(`app.${kind}.create`, async (_flags, cmd: Command) => {
+      wrap(`app.${kind}.${verb}`, async (...args: unknown[]) => {
+        const cmd = args.at(-1) as Command;
         const opts = cmd.optsWithGlobals<AppOptions>();
-        if ((opts.apply && opts.dryRun) || Boolean(opts.apply) !== Boolean(opts.confirmPlanId)) {
-          throw new ConfigError('Use --dry-run or --apply with --confirm-plan-id');
-        }
+        assertAppPlanFlags(opts);
         const save = opts.apply ? prewrite(opts) : undefined;
         const raw = await readAppJson(opts.body);
-        const client = appClient(cmd);
-        await client.home(opts.homeId);
+        const baseClient = appClient(cmd);
+        await baseClient.home(opts.homeId);
         const credentials = await readCloudCredentials(runtimeOptions(opts));
+        const client =
+          verb === 'edit'
+            ? new AppAutomationClient(baseClient.transport, { mutationKey: credentials.ssecurity })
+            : baseClient;
+        const actor = credentials.userId ?? '';
+        const options = { allowUnboundedLoop: opts.allowUnboundedLoop === true };
         const prepare = () =>
-          prepareAppScene(client, opts.homeId, kind, raw, credentials.userId ?? '', {
-            allowUnboundedLoop: opts.allowUnboundedLoop === true,
-          });
+          verb === 'edit'
+            ? prepareAppAutomationEdit(client, opts.homeId, String(args[0]), raw, actor, options)
+            : prepareAppScene(client, opts.homeId, kind, raw, actor, options);
         const result = save
           ? await appWriteLease(opts.homeId, async () =>
               applyAppScene(client, await prepare(), opts.confirmPlanId ?? '', save),
@@ -156,6 +183,44 @@ function attachCreate(group: Command, kind: 'manual' | 'automation') {
         output(result, opts);
       }),
     );
+}
+
+function attachIdentityChanges(group: Command) {
+  for (const verb of ['rename', 'delete'] as const) {
+    const change = appPlanFlags(
+      mutation(home(group.command(`${verb} <scene-id>`))),
+      verb === 'rename'
+        ? 'rename the exact App automation'
+        : 'permanently delete the exact App automation',
+    );
+    if (verb === 'rename') change.requiredOption('--name <name>', 'new name');
+    change.action(
+      wrap(`app.automation.${verb}`, async (id: string, _flags: unknown, cmd: Command) => {
+        const opts = cmd.optsWithGlobals<AppOptions>();
+        assertAppPlanFlags(opts);
+        const save = opts.apply ? prewrite(opts) : undefined;
+        const baseClient = appClient(cmd);
+        await baseClient.home(opts.homeId);
+        const credentials = await readCloudCredentials(runtimeOptions(opts));
+        const client = new AppAutomationClient(baseClient.transport, {
+          mutationKey: credentials.ssecurity,
+        });
+        const prepare = () =>
+          prepareAppAutomationIdentity(
+            client,
+            opts.homeId,
+            id,
+            verb === 'rename' ? { operation: 'rename', name: opts.name } : { operation: 'delete' },
+          );
+        const result = save
+          ? await appWriteLease(opts.homeId, async () =>
+              applyAppAutomationIdentity(client, await prepare(), opts.confirmPlanId ?? '', save),
+            )
+          : appAutomationIdentityPreview(await prepare());
+        output(result, opts);
+      }),
+    );
+  }
 }
 
 export function attachCloudApp(cloud: Command, scene: Command, device: Command) {
@@ -189,8 +254,10 @@ export function attachCloudApp(cloud: Command, scene: Command, device: Command) 
           output({ scene: await appClient(cmd).view(opts.homeId, id, kind) }, opts);
         }),
       );
-    attachCreate(group, kind);
+    attachAuthoring(group, kind);
   }
+  attachAuthoring(automation, 'automation', 'edit');
+  attachIdentityChanges(automation);
   home(automation.command('logs'))
     .requiredOption('--since <time>', 'start time (ISO timestamp or epoch seconds)')
     .option('--until <time>', 'end time (defaults to now)')

@@ -21,10 +21,12 @@ import {
   APP_SCENE_SERVICE,
   AppAutomationClient,
   NotConfirmedError,
+  appAutomationIdentityPreview,
   appCatalogue,
   appHistoryAttributor,
   appHomeCatalogue,
   appPlanPreview,
+  applyAppAutomationIdentity,
   applyAppScene,
   collectAppStudy,
   describeAppCards,
@@ -32,6 +34,8 @@ import {
   discoverAppGateways,
   discoverLanGateways,
   planAppStudy,
+  prepareAppAutomationEdit,
+  prepareAppAutomationIdentity,
   prepareAppScene,
   readAppStudyProfile,
   renameCloudDevice,
@@ -86,10 +90,31 @@ function fake(tca = sample('tca'), publishSpec = true) {
           return details;
         case 'GetSceneTCAConfigV3':
           return tca;
-        case 'Edit':
+        case 'Edit': {
+          if (String(body.scene_id) !== '0') {
+            const i = details.scene_info_list.findIndex(
+              (row: { scene_id: unknown }) => String(row.scene_id) === body.scene_id,
+            );
+            if (i < 0) throw new Error('unknown mock edit');
+            details.scene_info_list[i] = structuredClone(body);
+            const summary = simple.auto_scene_info_list.find(
+              (row: { scene_id: unknown }) => String(row.scene_id) === body.scene_id,
+            );
+            summary.name = body.name;
+            return { scene_id: body.scene_id };
+          }
           simple.auto_scene_info_list.push({ scene_id: 3, name: body.name, enable: false });
           details.scene_info_list.push({ ...body, scene_id: 3 });
           return { scene_id: 3 };
+        }
+        case 'Delete':
+          details.scene_info_list = details.scene_info_list.filter(
+            (row: { scene_id: unknown }) => String(row.scene_id) !== body.scene_id,
+          );
+          simple.auto_scene_info_list = simple.auto_scene_info_list.filter(
+            (row: { scene_id: unknown }) => String(row.scene_id) !== body.scene_id,
+          );
+          return true;
         case 'SetSceneStatus':
           details.scene_info_list.find(
             (row: { scene_id: number }) => row.scene_id === Number(body.scene_id),
@@ -121,7 +146,13 @@ function fake(tca = sample('tca'), publishSpec = true) {
     ],
   });
   const transport = { request, getSpec };
-  return { api: new AppAutomationClient(transport), request, history, simple, details };
+  return {
+    api: new AppAutomationClient(transport, { mutationKey: 'synthetic-key' }),
+    request,
+    history,
+    simple,
+    details,
+  };
 }
 
 function fakeWithLocalCards() {
@@ -1766,6 +1797,252 @@ describe('Mi Home App workflows', () => {
         .map(([, body]) => body.query_type),
     ).toEqual([2, 1]);
   });
+
+  it('edits the existing exact automation ID, retains enable and preserves unrelated metadata', async () => {
+    const { api, request, details, simple } = fake();
+    const existing = details.scene_info_list[1];
+    existing.enable = true;
+    simple.auto_scene_info_list[0].enable = true;
+    existing.create_time = '1000';
+    existing.tags = { opaque: 'keep' };
+    const edit = await prepareAppAutomationEdit(
+      api,
+      '1',
+      '2',
+      {
+        name: existing.name,
+        trigger: { type: 'daily', at: '09:00' },
+        actions: [{ sceneId: '1' }],
+      },
+      '1',
+    );
+    expect(appPlanPreview(edit)).toMatchObject({
+      operation: 'edit',
+      sceneId: '2',
+      enabled: true,
+      replacesDefinition: true,
+    });
+    const save = vi.fn(async () => 'snapshot');
+    const result = await applyAppScene(api, edit, edit.planId, save);
+    expect(result).toMatchObject({ sceneId: '2', enabled: true, definitionConfirmed: true });
+    const requestBody = request.mock.calls.find(([path]) => path.endsWith('/Edit'))?.[1];
+    expect(requestBody).toMatchObject({
+      scene_id: '2',
+      enable: true,
+      create_time: '1000',
+      tags: { opaque: 'keep' },
+    });
+    expect(requestBody).not.toHaveProperty('local_dev');
+    expect(requestBody).not.toHaveProperty('type');
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'app.automation.edit',
+        before: expect.objectContaining({ id: '2', enabled: true }),
+      }),
+    );
+  });
+
+  it('renames from full wire details without exposing private fields or modifying the configuration', async () => {
+    const { api, request, details } = fake();
+    const existing = details.scene_info_list[1];
+    existing.create_time = '1000';
+    existing.scene_trigger = {
+      triggers: [
+        {
+          src: 'cloud',
+          key: 'cloud.sunrise',
+          value_json: '0 0 7 * * * *',
+          extra_json: {
+            address: 'hiddenHouseMarker',
+            latitude: 10.3456,
+            longtitude: 45.6789,
+            offset: 0,
+          },
+        },
+      ],
+    };
+    existing.scene_action = {
+      actions: [
+        {
+          type: 0,
+          protocol_type: 1,
+          payload_json: { did, command: 'vendor', value: ['opaque'] },
+          extra_field: 'retain',
+        },
+      ],
+    };
+    const planned = await prepareAppAutomationIdentity(api, '1', '2', {
+      operation: 'rename',
+      name: '新名称',
+    });
+    const save = vi.fn(async () => 'snapshot');
+    const result = await applyAppAutomationIdentity(api, planned, planned.planId, save);
+    expect(result).toMatchObject({
+      sceneId: '2',
+      name: '新名称',
+      enabled: false,
+      definitionConfirmed: true,
+    });
+    const body = request.mock.calls.find(([path]) => path.endsWith('/Edit'))?.[1];
+    expect(body).toMatchObject({
+      scene_id: '2',
+      name: '新名称',
+      scene_action: existing.scene_action,
+      scene_trigger: existing.scene_trigger,
+      create_time: '1000',
+    });
+    for (const output of [appAutomationIdentityPreview(planned), save.mock.calls, result])
+      expect(JSON.stringify(output)).not.toMatch(/hiddenHouseMarker|10\.3456|45\.6789/);
+  });
+
+  it('keeps incoming references visible and confirms a deletion by exact absence', async () => {
+    const { api, simple, details, request } = fake();
+    const exactId = '9007199254740993';
+    simple.auto_scene_info_list[0].scene_id = exactId;
+    details.scene_info_list[1].scene_id = exactId;
+    simple.auto_scene_info_list.push({ scene_id: '4', name: '引用规则' });
+    details.scene_info_list.push({
+      scene_id: '4',
+      name: '引用规则',
+      enable: false,
+      scene_action: {
+        actions: [
+          { type: 3, payload_json: '{"scene_id":9007199254740993,"enable":true,"delay_time":0}' },
+        ],
+      },
+    });
+    const plan = await prepareAppAutomationIdentity(api, '1', exactId, { operation: 'delete' });
+    expect(appAutomationIdentityPreview(plan)).toMatchObject({
+      operation: 'delete',
+      sceneId: exactId,
+      referencedBy: [{ id: '4', kind: 'automation' }],
+    });
+    const save = vi.fn(async () => 'snapshot');
+    await expect(applyAppAutomationIdentity(api, plan, plan.planId, save)).resolves.toMatchObject({
+      sceneId: exactId,
+      deleted: true,
+      status: 'readback',
+    });
+    expect(request.mock.calls.filter(([path]) => path.endsWith('/Delete'))).toEqual([
+      [
+        expect.stringMatching(/Delete$/),
+        { app_version: 14, scene_id: exactId, home_id: '1', owner_uid: 1 },
+        { mutation: true },
+      ],
+    ]);
+    expect(await api.view('1', '4', 'automation')).toMatchObject({
+      references: [{ id: exactId, status: 'missing' }],
+    });
+  });
+
+  it('rejects a stale mutation review before snapshots and blocks targeting a different scene type', async () => {
+    const { api, details, request } = fake();
+    const plan = await prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+    details.scene_info_list[1].update_time = '1003';
+    const save = vi.fn(async () => 'snapshot');
+    await expect(applyAppAutomationIdentity(api, plan, plan.planId, save)).rejects.toThrow(
+      /changed/,
+    );
+    await expect(
+      prepareAppAutomationIdentity(api, '1', '1', { operation: 'delete' }),
+    ).rejects.toThrow(/not an App automation/);
+    expect(save).not.toHaveBeenCalled();
+    expect(request.mock.calls.some(([path]) => path.endsWith('/Delete'))).toBe(false);
+  });
+
+  it('reconciles an uncertain delete without resending the request', async () => {
+    const { api, request } = fake();
+    const plan = await prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+    const impl = request.getMockImplementation();
+    if (!impl) throw new Error('Missing fake implementation');
+    request.mockImplementation(async (path, body, opts) => {
+      const outcome = await impl(path, body, opts);
+      if (path.endsWith('/Delete')) throw new NotConfirmedError('test lost reply');
+      return outcome;
+    });
+    await expect(
+      applyAppAutomationIdentity(api, plan, plan.planId, async () => 'snapshot'),
+    ).resolves.toMatchObject({ deleted: true });
+    expect(request.mock.calls.filter(([path]) => path.endsWith('/Delete'))).toHaveLength(1);
+  });
+
+  it('binds same-second hidden definition changes without exposing them', async () => {
+    const { api, details } = fake();
+    details.scene_info_list[1].tags = { opaque: 'first-value' };
+    const plan = await prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+    details.scene_info_list[1].tags.opaque = 'new-value';
+    await expect(
+      applyAppAutomationIdentity(api, plan, plan.planId, async () => null),
+    ).rejects.toThrow(/changed/);
+    const fresh = await prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+    expect(fresh.planId).not.toBe(plan.planId);
+    expect(JSON.stringify(appAutomationIdentityPreview(fresh))).not.toContain('new-value');
+  });
+
+  it('rejects an existing automation when summary and full detail names disagree', async () => {
+    const { api, details } = fake();
+    details.scene_info_list[1].name = 'Different detail name';
+    await expect(
+      prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' }),
+    ).rejects.toThrow(/disagree/);
+  });
+
+  it.each(['wrong-id', 'lost', 'different-creation-time'] as const)(
+    'reports an uncertain in-place edit as not confirmed (%s)',
+    async (problem) => {
+      const { api, request, details } = fake();
+      const plan = await prepareAppAutomationEdit(
+        api,
+        '1',
+        '2',
+        {
+          name: details.scene_info_list[1].name,
+          trigger: { type: 'daily', at: '09:00' },
+          actions: [{ sceneId: '1' }],
+        },
+        '1',
+      );
+      const original = request.getMockImplementation();
+      if (!original) throw new Error('Missing fake implementation');
+      request.mockImplementation(async (path, body, opts) => {
+        if (!path.endsWith('/Edit')) return original(path, body, opts);
+        if (problem === 'lost') throw new NotConfirmedError('test lost reply without saving');
+        await original(path, body, opts);
+        if (problem === 'different-creation-time') {
+          details.scene_info_list[1].create_time = '1005';
+          return { scene_id: '2' };
+        }
+        return { scene_id: '4' };
+      });
+      await expect(
+        applyAppScene(api, plan, plan.planId, async () => 'snapshot'),
+      ).rejects.toMatchObject({ code: 'NOT_CONFIRMED', details: { sceneId: '2' } });
+      expect(request.mock.calls.filter(([path]) => path.endsWith('/Edit'))).toHaveLength(1);
+    },
+  );
+
+  it.each([false, true])(
+    'does not confirm deletion while full detail still contains the target (foreign home %s)',
+    async (foreignHome) => {
+      const { api, request, simple, details } = fake();
+      const plan = await prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+      const impl = request.getMockImplementation();
+      if (!impl) throw new Error('Missing fake implementation');
+      request.mockImplementation(async (path, body, opts) => {
+        if (!path.endsWith('/Delete')) return impl(path, body, opts);
+        simple.auto_scene_info_list.length = 0;
+        if (foreignHome) details.scene_info_list[1].home_id = '3';
+        return true;
+      });
+      await expect(
+        applyAppAutomationIdentity(api, plan, plan.planId, async () => 'snapshot'),
+      ).rejects.toMatchObject({
+        code: 'NOT_CONFIRMED',
+        details: { sceneId: '2', snapshot: 'snapshot' },
+      });
+      expect(request.mock.calls.filter(([path]) => path.endsWith('/Delete'))).toHaveLength(1);
+    },
+  );
 
   it('binds transitive manual actions to a reviewed plan and rechecks before mutation', async () => {
     const { api, request, simple, details } = fake();

@@ -1,10 +1,10 @@
 # 米极桥：米家 App 与极客版虚拟事件联动
 
-米极桥常用于**米家 App 可编排、极客版无法直接编排的米家生态设备**，例如部分第三方设备。设备的触发或动作留在米家 App，用同一家庭的 MIoT 虚拟事件与极客版交换信号。用户说「这个设备在极客版找不到」「把第三方设备接进极客版」或「用米极桥联动」时，先做两侧清单对照。
+先按 [自动化选侧](automation-targets.md) 比较整条需求。极客版可完整实现时直接编排。米极桥常用于**米家 App 可编排、极客版无法直接编排的米家生态设备**，例如部分第三方设备。设备的触发或动作留在米家 App，用同一家庭的 MIoT 虚拟事件与极客版交换信号。用户说「这个设备在极客版找不到」「把第三方设备接进极客版」或「用米极桥联动」时，先做两侧清单对照。
 
 ## 第一步：对照 App 与极客版的设备清单
 
-1. 复用米家账号授权，运行 `xgg cloud home list`，选定用户确认的家庭。定位并登录**同一家庭**的极客版中枢，保留登录返回的管理地址和 session 文件。地址未知先读 [局域网发现与登录](gateway-discovery.md#云端地址不可用时从已知直连网段发现)。
+1. 复用米家账号授权，运行 `xgg cloud home list`，选定用户确认的家庭。用 `xgg cloud gateway discover --home-id "$HOME_ID"` 定位，再用 `xgg cloud gateway login --did "$GATEWAY_DID"` 登录**同一家庭**的极客版中枢。保留返回的管理地址和实际使用的 session 文件。知道可信管理地址时可以明确传给登录命令。地址未知先读 [局域网发现与登录](gateway-discovery.md#云端地址不可用时从已知直连网段发现)。
 2. 读取两侧当前清单。用默认 JSON，极客版清单加 `--include-ghost`，避免把失去访问权限的条目误认为从未接入。
 
    ```sh
@@ -31,7 +31,9 @@
 
 ## 发现并规划
 
-按上一步已确认的家庭和方向继续。运行 `xgg cloud gateway discover --home-id "$HOME_ID"` 定位中枢，再用 `xgg cloud gateway login --did "$GATEWAY_DID"`。取址失败时按 [局域网发现与登录](gateway-discovery.md) 核对管理地址，再带明确的 `--base-url` 登录。后续沿用返回的地址和同一 session 文件。用 `xgg cloud automation cards --home-id "$HOME_ID" --did "$VIRTUAL_DID"` 核对 App 的虚拟事件卡，极客版侧可用 `xgg device spec "$VIRTUAL_DID" --base-url "$GATEWAY_URL"`。命令变量须用该家庭本次的真实值。写入前设置 `XGG_AGENT_MODE=1` 和私有的 `XGG_SNAPSHOTS_DIR`，或按命令传 `--snapshots-dir`。保存创建命令返回的规则 ID，用于后续节点、连线、回读和日志。
+复用上一步已匹配的家庭、DID、地址与会话。页面已验证时仍需检查活跃会话。规划遇到退出码 3 时先看失败的授权域，有 App 授权就复用，网关会话不可用时按 [登录流程](gateway-discovery.md) 恢复。知道 DID 与管理地址时可带入原登录命令。使用自定义会话文件时，在以下所有网关命令补上同一个 `--session-file "$SESSION_FILE"`，或在这一轮交互的 shell 设置 `XGG_SESSION_FILE`。
+
+用 `xgg cloud automation cards --home-id "$HOME_ID" --did "$VIRTUAL_DID"` 核对 App 虚拟事件卡，在同一会话用 `xgg device spec "$VIRTUAL_DID" --base-url "$GATEWAY_URL"` 核对极客版。命令变量使用该家庭本次实值。写入时设置 `XGG_AGENT_MODE=1` 与私有 `XGG_SNAPSHOTS_DIR`，保存两侧返回的规则 ID 与网关节点 ID。
 
 ```sh
 xgg automation bridge plan --home-id "$HOME_ID" --gateway-did "$GATEWAY_DID" \
@@ -42,7 +44,9 @@ xgg automation bridge plan --home-id "$HOME_ID" --gateway-did "$GATEWAY_DID" \
   --direction gateway-to-app --signal "$GATEWAY_TO_APP_SIGNAL"
 ```
 
-只规划用户选择的方向。输出里的 `phaseOrder` 是写入与验收顺序。规划本身不下发规则。若缺少卡片、连接失败、定义不完整或信号冲突，先解决明确的阻碍。把计划给出的信号、发送条件、接收动作、两边拟创建的规则和初始停用状态交给用户确认。
+只规划用户选择的方向。`phaseOrder` 给出顺序：停用保存接收端、停用保存发送端、两侧读回、获准后先启用接收端、再启动发送端并验证。方向成功时，App → 极客版读 `appAction` 和 `gatewayReceiver`，反向读 `appTrigger` 和 `gatewayAction`。`runtimeVerified: false` 表示还没实机验证。若缺少卡片、连接失败、定义不完整或信号冲突，先定位缺口。
+
+把信号、发送条件、接收动作、两侧规则与初始状态交给用户确认。桥接规划的 `planId` 用于标识规划。实际写入 App 时重新运行 `cloud automation create --dry-run` 或 `cloud scene create --dry-run`，用该次创建返回的 App `planId` 确认。极客版走同家庭的规则图创建和校验流程。
 
 ## 米家 App → 极客版
 
@@ -56,12 +60,12 @@ xgg automation bridge plan --home-id "$HOME_ID" --gateway-did "$GATEWAY_DID" \
      --base-url "$GATEWAY_URL"
    ```
 
-2. 把计划的 `appAction` **整个对象**放进 App JSON 的 `actions`。最小联调发送端可用手动场景，JSON 只含 `name` 和 `actions`。业务发送端可用 App 定时或设备卡触发，在同一 JSON 中添加 `trigger`。沿 [App 创建流程](app-automation.md#写米家-app-规则) 执行 `cloud scene create` 或 `cloud automation create` 的预览和确认写入。
-3. 两侧读回后，按授权先启用极客版接收端。用 `xgg cloud scene run "$APP_SCENE_ID" --home-id "$HOME_ID"` 手动点发，或启用已获准的 App 自动化发送端。检查极客版接收规则日志和实际动作。
+2. 把计划的 `appAction` **整个对象**放进 App JSON 的 `actions`。业务发送端按 [App 输入参考](app-rule-schema.md) 填写 `trigger`，例如 App 专属门磁开门事件。联调时可用获准的手动场景发送，JSON 只含 `name` 和 `actions`。沿 [App 创建流程](app-automation.md#写米家-app-规则) 执行 `cloud scene create` 或 `cloud automation create` 的预览和确认写入。
+3. 两侧读回后，按授权先启用极客版接收端。用 `xgg cloud scene run "$APP_SCENE_ID" --home-id "$HOME_ID"` 手动点发，自动化发送端在获准启用后，用该规则自己的触发条件做验证。检查极客版接收规则日志和实际动作。
 
 ## 极客版 → 米家 App
 
-1. 把计划的 `appTrigger` **整个对象**放进 App 接收规则 JSON 的 `trigger`。用实时 App 卡目录填 `actions`，可以引用已确认的同家庭手动场景。先预览，再按用户确认保存停用。
+1. 把计划的 `appTrigger` **整个对象**放进 App 接收规则 JSON 的 `trigger`。用实时 App 卡目录填 `actions`，例如只有 App 可编排的照明设备动作，也可引用已确认的同家庭手动场景。先预览，再按用户确认保存停用。
 2. 创建关闭的极客版发送规则，用 `gatewayAction` 的 DID、SIID、动作短名和整个 `params` 对象构建动作卡。用现有规则的合法事件输出接到发送卡的 `trigger`。隔离验收可用 `onLoad` 加虚拟发送动作，启用即会发信号，只有获准时才启用。
 
    ```sh
@@ -84,4 +88,4 @@ xgg cloud automation logs --home-id "$HOME_ID" --scene-id "$APP_RULE_ID" \
   --device "$VIRTUAL_DID" --since "$TEST_START"
 ```
 
-匹配信号应触发，错误信号和停用接收端应无动作。隔离测试可以用极客版局部变量打点。若 App 日志只有待匹配候选或缺口，可让隔离的 App 接收端发出**不同**的回执信号，由另一条极客版过滤路径写测试变量，再核对日志和变量。协议接受、日志候选和运行确认各自表述。使用过的测试规则按原计划停用并读回。若两侧写入只完成一半，给出已保存的两侧规则 ID 和状态，再从读回结果恢复。
+在安全的受控测试中检查匹配信号、错误信号和停用接收端。区分发送端确实执行、接收端确实触发以及最终动作的读回。隔离测试可以用极客版局部变量打点。若 App 日志只有待匹配候选或缺口，可让隔离的 App 接收端发出**不同**的回执信号，由另一条极客版过滤路径写测试变量，再核对日志和变量。协议接受、日志候选和运行确认各自表述。使用过的测试规则按原计划停用并读回。若两侧写入只完成一半，给出已保存的两侧规则 ID 和状态，再从读回结果恢复。

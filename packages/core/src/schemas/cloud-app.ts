@@ -44,6 +44,14 @@ export const AppSceneDetails = z.preprocess(
   unwrap,
   z.union([details, z.object({ scene_info_list: details }).transform((v) => v.scene_info_list)]),
 );
+const writeDetails = z.array(sceneDetails.loose()).max(2000);
+export const AppSceneWriteDetails = z.preprocess(
+  unwrap,
+  z.union([
+    writeDetails,
+    z.object({ scene_info_list: writeDetails }).transform((v) => v.scene_info_list),
+  ]),
+);
 
 const appDelay = z.number().int().nonnegative();
 export const AppLoopMember = z.strictObject({ cycle_id: z.number().int().positive() });
@@ -123,6 +131,7 @@ export const AppSceneAck = z.preprocess(
   z.object({ scene_id: AppId.refine((id) => /^[1-9]\d*$/.test(id)) }),
 );
 export const AppSceneStatusAck = z.preprocess(unwrap, z.literal(true));
+export const AppSceneDeleteAck = z.preprocess(unwrap, z.union([z.boolean(), z.null()]));
 export const AppRenameAck = z.union([
   z.boolean(),
   z.null(),

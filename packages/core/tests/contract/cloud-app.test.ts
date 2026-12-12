@@ -12,10 +12,12 @@ import {
   AppHistory,
   AppRenameAck,
   AppSceneAck,
+  AppSceneDeleteAck,
   AppSceneDetails,
   AppSceneInput,
   AppSceneList,
   AppSceneStatusAck,
+  AppSceneWriteDetails,
   AppTca,
   AppTcaVendorAction,
   AppTcaVendorInput,
@@ -34,6 +36,8 @@ const contracts = {
   tca: AppTca,
   'tca-vendor-cards': AppTca,
   edit: AppSceneAck,
+  delete: AppSceneDeleteAck,
+  'details-mutation': AppSceneWriteDetails,
   status: AppSceneStatusAck,
   rename: AppRenameAck,
 };
@@ -48,6 +52,19 @@ describe('Mi Home App synthetic response contracts', () => {
   it.each(Object.entries(contracts))('parses %s through its response schema', (name, schema) => {
     const raw = JSON.parse(readFileSync(new URL(`${name}-synthetic.json`, fixtures), 'utf8'));
     expect(schema.safeParse(raw).success).toBe(true);
+  });
+  it('preserves the editable wire envelope without adding opaque fields to the public schema', () => {
+    const raw = JSON.parse(
+      readFileSync(new URL('details-mutation-synthetic.json', fixtures), 'utf8'),
+    );
+    const [original] = AppSceneWriteDetails.parse(raw);
+    const [projected] = AppSceneDetails.parse(raw);
+    expect(original).toMatchObject({
+      scene_id: '9000000000000000072',
+      tags: { legacy: 'retain' },
+      create_time: '1000',
+    });
+    expect(projected).not.toHaveProperty('tags');
   });
   it('reads the phase 7 notification and already redacted trigger fixture', () => {
     const raw = JSON.parse(

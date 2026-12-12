@@ -1,18 +1,26 @@
 # 米家 App 自动化
 
-这份指南面向只安装了 npm 版 `xgg` 与本 Skill 的 Agent。以下 App 写入能力以 `xgg 3.4.0` 为准。需要填写 JSON 时，打开 [App 规则输入与示例](app-rule-schema.md)。
+这份指南面向只安装了 npm 版 `xgg` 与本 Skill 的 Agent。先检查 `xgg cloud automation --help`。新建语法从 `xgg 3.4.0` 起适用，管理已有规则时使用列出 `edit`、`rename`、`delete` 的版本。需要填写 JSON 时，打开 [App 规则输入与示例](app-rule-schema.md)。
 
 ## 选定创建目标
 
-用户明确指定米家 App 时直接走此流程，复用米家账号授权即可。混合任务先分别确认两侧用途。用户未指定时，先选定家庭，再运行 `xgg automation recommend --home-id "$HOME_ID"`。有已验证极客版时优先推荐极客版，确认未发现候选时推荐 App。中枢不可达、候选不唯一或发现不完整时，说明证据并确认目标。若已知需要同时使用两侧，按 [米极桥](miji-bridge.md) 从同家庭设备清单对照开始。
+已明确要用米家 App 时，复用米家账号授权，选定家庭后走本页。用户未指定侧时先看 [自动化选侧](automation-targets.md)。极客版能完整承载时优先选极客版，需要跨侧设备能力再走米极桥。
 
-| 用户意图 | CLI 入口 |
+## xgg 的 App 自动化能力
+
+下表按本 Skill 对应 CLI 的命令组织。卡片可用性以同家庭实时目录为准，米家 App 里的其他编排项可按需在 App 中处理。
+
+| 任务 | CLI 与能力边界 |
 | --- | --- |
-| 自动在定时、设备事件、持续状态、语音或天气变化后运行 | `cloud automation create`。支持条件、否则分支、生效窗口及多触发器。 |
-| 一键运行、由另一规则调用的一组动作 | `cloud scene create`。已有手动场景用 `cloud scene list/view/run` 查阅或运行。 |
-| 查看规则、切换已有 App 规则的启用状态 | 同家庭用 `cloud automation list/view/enable/disable`。编辑已有定义与删除由米家 App 处理。 |
-| 了解设备可用卡片 | `cloud automation cards --did "$DID"`。用 `--all` 浏览同家庭目录。 |
-| 查两侧定义和近期执行，或采集 App 画像 | `automation diagnose`、`cloud automation logs`、`learn app`。 |
+| 发现家庭、房间和设备能力 | `cloud home list`、`cloud device list`、`cloud automation cards --did`。家庭目录用 `cards --all`，结果标注每台设备的 `catalogueSource`。区分触发、状态和动作，以及可写和只读卡。 |
+| 读取 App 自动化和场景 | `cloud automation list/view`、`cloud scene list/view`。读回可包含触发、条件、否则分支、时段、循环、品类、引用、启用状态和执行位置。定位、智能感知和未建模卡片的已存定义用于排查，相应新增编排走 App。 |
+| 新建自动化 | `cloud automation create`。支持单触发或多触发、定时、设备事件与持续状态、小爱语音和天气，配条件、否则分支、生效时段及筛选。 |
+| 编排动作 | 支持设备卡（含已标定的厂商固定值卡）、手动场景引用、目标自动化启停、灯具与窗帘品类、通知、虚拟事件及循环。字段和组合限制见[输入参考](app-rule-schema.md)。 |
+| 管理已存在的规则 | App 自动化可按 ID 查询、启停、编辑、改名和删除。已有规则的写入先确认原 ID，并查写入后读回。自动化的运行验收依赖其真实触发。 |
+| 一键运行或调用另一组动作 | 手动场景用 `cloud scene create/view/run`。新建用确认计划，运行用已确认的场景 ID。 |
+| 查看执行、查两侧冲突 | `cloud automation logs` 和 `automation diagnose`。按同家庭、规则 ID 和时间窗口核对来源与证据覆盖。 |
+| 采集 App 画像 | `learn app plan/collect/profile` 从 App 配置、历史和用户澄清提取证据。有无网关都可独立使用。 |
+| 与极客版配合 | `automation bridge plan` 生成单方向校验计划。两侧继续走各自的创建和确认流程。 |
 
 ## 写米家 App 规则
 
@@ -43,7 +51,7 @@ xgg cloud scene list --home-id "$HOME_ID"
 xgg cloud automation create --home-id "$HOME_ID" --body ./automation.json --dry-run
 ```
 
-查看 `planId`、`kind`、`enabled: false` 与 `definition`，其中生效窗口在 `definition.timewindow`。有品类时审阅 `categoryActions` 中的范围和推断设备名单；有启停动作时核对 `automationToggles` 的目标及状态；有循环或手动场景引用时查看 `loopActions` 或 `referencedScenes`。有通知时说明正文和触发条件。有虚拟事件时核对方向及完整信号。
+查看 `planId`、`kind`、`enabled: false` 与 `definition`，其中生效窗口在 `definition.timewindow`。有品类时审阅 `categoryActions` 中的范围和推断设备名单；有启停动作时核对 `automationToggles` 的目标及状态；有循环或手动场景引用时查看 `loopActions` 或 `referencedScenes`。有通知时说明正文和触发条件。语音按 `voiceGuidance` 核对真人触发方式。有虚拟事件时核对方向及完整信号。
 
 将自然语言预览交给用户，确认家庭、App 目标、触发、条件、各分支的动作、影响范围和停用创建状态。把用户确认的这一份 `planId` 作为 `PLAN_ID`。
 
@@ -67,7 +75,23 @@ xgg cloud automation view "$RULE_ID" --home-id "$HOME_ID"
 
 若用户只要停用草案，验收止于停用读回。测试结束或获授权要停用时，用 `cloud automation disable "$RULE_ID" --home-id "$HOME_ID" --snapshots-dir "$SNAPSHOTS_DIR"` 并再次读回。品类启用前重核当前设备范围；会引起物理动作的运行按用户授权范围安排。
 
-手动场景用相同流程，将 `cloud automation create/view` 改成 `cloud scene create/view`，文件只写 `name` 和 `actions`（`timeZone` 可选）。有明确运行授权时，用 `xgg cloud scene run "$SCENE_ID" --home-id "$HOME_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。
+手动场景使用 `cloud scene create/view` 和相同的预览确认流程。文件只写 `name` 和 `actions`（`timeZone` 可选）。读回场景及影响后，有运行授权才用 `xgg cloud scene run "$SCENE_ID" --home-id "$HOME_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。启停流程用于自动化。
+
+### 管理已有自动化
+
+先按同家庭 `list` 和精确 ID `view` 确定对象，核对当前启用状态、触发和作用范围。用户确认后执行对应的 `enable` 或 `disable`，再 `view`。编辑、改名、删除分别使用自己的预览计划。
+
+```sh
+xgg cloud automation edit "$RULE_ID" --home-id "$HOME_ID" --body ./edited-rule.json --dry-run
+xgg cloud automation rename "$RULE_ID" --home-id "$HOME_ID" --name "$NEW_NAME" --dry-run
+xgg cloud automation delete "$RULE_ID" --home-id "$HOME_ID" --dry-run
+```
+
+- `edit` 的文件是 [完整自动化 JSON](app-rule-schema.md)，用于替换原定义。核对预览的 `before`、`definition`、影响范围和启用状态。规则 ID 保持相同。编辑已启用规则时，新定义仍处于启用状态，按线上变更向用户确认。
+- `rename` 只传新名称，复核原定义、启用状态和新名称。用它保留旧卡片、规则分支和定时定义。
+- `delete` 按精确 ID 永久删除。核对启用状态和 `referencedBy`，说明这是能够解析出的引用。用户确认删除后再提交，快照用于核对原定义，删除后重新创建会取得新的 ID。
+
+取得该操作专属的 `planId` 后，在**同一条命令**上把 `--dry-run` 换成 `--apply --confirm-plan-id "$PLAN_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。编辑和改名完成时核对 `status: "readback"` 及原 ID，再按 `view` 检查定义或名称。删除用 `deleted: true` 和成功列表查询中的精确 ID 缺失验收。若回执未确认，先查原 ID 与家庭清单，再决定后续操作。
 
 ## 读取与排障
 
@@ -79,7 +103,9 @@ xgg cloud automation logs --home-id "$HOME_ID" --scene-id "$RULE_ID" --since "$T
 xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_START"
 ```
 
-`TEST_START` 用 ISO 时间或秒级 Unix 时间。日志可加 `--device "$DID"` 缩小范围。读日志时核对 `records`、`unmatchedCandidates` 和 `gaps`，归属不确定或缺页时如实报告。规则名重合时用来源和精确 ID 区分。
+`TEST_START` 用 ISO 时间或秒级 Unix 时间。App 日志可加 `--until "$TEST_END"`、`--device "$DID"` 或 `--max-pages <页数>`。分开读 `records`、`unmatchedCandidates`、`gaps` 和可能出现的 `continuations`。覆盖不完整时先缩小到相关设备和已知发生时段，再按需要调整页数。缺口与未匹配记录要在结论中保留。
+
+`diagnose` 用 `--rule-id "$RULE_ID"` 按精确 ID 找，或用 `--name "$RULE_NAME"` 查名称，`--device "$DID"` 查已解析的作用设备。要同时看网关时，复用已核实的 `--gateway-did`、`--base-url` 和自定义 `--session-file`。先检查 `app.available`、`gateway.available` 及各自的错误和覆盖，再读 `rows` 和 `history`。重合设备看 `overlappingDeviceIds`，它只是来自已读取定义的线索。按设备找不到的品类或未知作用范围规则可按规则名或 ID 复查。未给 `--since` 时主要看配置。
 
 读定义时先看 `scene.structure` 的触发、条件和两个分支，再看 `references`、`issues`。手动场景引用可展开实际动作设备，缺失、循环或未知卡片会留下证据提示。自动化开关只启用或停用目标规则。读到 `unverified` 时保留原值并说明读回边界。定位、天气及带账号信息的智能感知标识可能含 `redacted`。
 
@@ -87,18 +113,18 @@ xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_
 
 向用户分别报告配置读回、启停状态与运行证据。用 App 日志和获准的测试输入核对触发与分支，再用 `cloud device get --source device` 之类的可用直读证明设备动作，通知动作可用可归属日志核对，手机投递由实际收件确认。配置通过、`evidence: "stored-metadata"` 与空日志各有其证据边界。
 
-设备改名用 `cloud device rename --home-id "$HOME_ID" --did "$DID" --name "$NEW_NAME" --snapshots-dir "$SNAPSHOTS_DIR"`，应用后核对设备清单。极客版的每日属性模板走 [极客版计划与验收](operations.md)，命令为 `xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" --dry-run`。
+设备改名用 `cloud device rename --home-id "$HOME_ID" --did "$DID" --name "$NEW_NAME" --snapshots-dir "$SNAPSHOTS_DIR"`，应用后核对设备清单。极客版的每日属性模板走 [极客版计划与验收](operations.md)，命令为 `xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" --dry-run`。模板 JSON 包含 `id`、`name`、`at` 与 `actions`。每项动作填写 `did`、`property`、`value` 和可选的 `siid`，例如 `{"did":"<DID>","property":"on","siid":2,"value":false}`。按该网关实时规格选择属性和值。
 
-## 无中枢的 App 画像
+## App 画像
 
 ```sh
-xgg learn app plan --home-id <HOME_ID> --study-dir <PRIVATE_PATH> \
-  --since <ISO_START> --until <ISO_END> --time-zone Asia/Shanghai
-xgg learn app collect --study-dir <PRIVATE_PATH> --plan-id <REVIEWED_ID>
-xgg learn app profile --study-dir <PRIVATE_PATH>
+xgg learn app plan --home-id "$HOME_ID" --study-dir "$APP_STUDY_DIR" \
+  --since "$STUDY_START" --until "$STUDY_END" --time-zone Asia/Shanghai
+xgg learn app collect --study-dir "$APP_STUDY_DIR" --plan-id "$APP_STUDY_PLAN_ID"
+xgg learn app profile --study-dir "$APP_STUDY_DIR"
 ```
 
-先让用户核对时间窗和设备范围。可用 `--device`、`--exclude-device`、`--exclude-room` 管理范围。采集重叠边界会去重，达到页数限额后用同一计划继续采集，命令会按设备批次接续未读页。页面饱和和权限错误进缺口。画像只收录能确认落在已审阅设备范围内的配置与动作明细。解读时区分配置意图、规则执行记录与用户澄清。定时规则反复运行不会自行证明人的生活习惯。可用 `--clarifications <FILE>` 输入用户确认的 JSON 数组，每项有秒级 `time`、`statement` 和可选 `sceneId`。目录设为 Git 忽略或置于工作树外。已有极客版画像可通过 `learn profile --app-study-dir <PRIVATE_PATH> --app-gateway-did <DID>` 合并同家庭的 App 补充证据，极客版既有证据门槛保持适用。
+先设置私有的 `APP_STUDY_DIR` 和用户要审阅的历史时间窗（ISO 或秒级 Unix 时间）。在 `plan` 返回的 `plan` 中核对家庭、时间窗和设备范围，用户确认后取其中的 `plan.planId` 作为 `APP_STUDY_PLAN_ID`，再运行 `collect`。看 `collect` 的 `added`、`gaps` 和 `scannedThrough`，最后读 `profile.coverage`、`profile.gaps` 与 `profile.observedExecutions`。可用 `--device`、`--exclude-device`、`--exclude-room` 管理范围。采集重叠边界会去重，达到页数限额后用同一计划继续采集，命令会按设备批次接续未读页。页面饱和和权限错误进缺口。画像只收录能确认落在已审阅设备范围内的配置与动作明细。解读时区分配置意图、规则执行记录与用户澄清。定时规则反复运行不会自行证明人的生活习惯。可用 `--clarifications <FILE>` 输入用户确认的 JSON 数组，每项有秒级 `time`、`statement` 和可选 `sceneId`。目录设为 Git 忽略或置于工作树外。已有极客版画像可按 [极客版画像流程](habit-learning.md) 合并同家庭证据。在网关画像的完整 `learn profile` 命令中添加 `--app-study-dir "$APP_STUDY_DIR" --app-gateway-did "$GATEWAY_DID"`，并保留网关侧工作目录、会话及原有证据门槛。
 
 ## 米极桥
 
