@@ -1,0 +1,88 @@
+{
+  "scene_info_list": [
+    {
+      "scene_id": "9000000000000000051",
+      "home_id": "1",
+      "name": "示例多循环读回",
+      "enable": false,
+      "type": 0,
+      "scene_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "id": 0,
+            "order": 1,
+            "type": 101,
+            "name": "",
+            "protocol_type": 2,
+            "from": 0,
+            "payload_json": {
+              "cycle_id": 1,
+              "cycle_num": 3,
+              "interval": 1,
+              "delay_time": 0,
+              "source_cycle_id": 1700000000051
+            }
+          },
+          {
+            "id": 2,
+            "order": 2,
+            "type": 0,
+            "protocol_type": 2,
+            "sa_id": 1,
+            "payload_json": {
+              "command": "set_properties",
+              "cycle_id": 1,
+              "did": "device-demo",
+              "delay_time": 0,
+              "value": [{ "did": "device-demo", "siid": 2, "piid": 1, "value": true }]
+            }
+          },
+          {
+            "id": 0,
+            "order": 3,
+            "type": 101,
+            "name": "",
+            "protocol_type": 2,
+            "from": 0,
+            "payload_json": {
+              "cycle_id": 2,
+              "cycle_num": -1,
+              "interval": 7,
+              "delay_time": 0,
+              "source_cycle_id": 1700000000052
+            }
+          },
+          {
+            "id": 4,
+            "order": 4,
+            "type": 0,
+            "protocol_type": 2,
+            "sa_id": 1,
+            "payload_json": {
+              "command": "set_properties",
+              "cycle_id": 2,
+              "did": "device-demo",
+              "delay_time": 15,
+              "value": [{ "did": "device-demo", "siid": 2, "piid": 1, "value": true }]
+            }
+          },
+          {
+            "id": 109,
+            "order": 5,
+            "type": 0,
+            "protocol_type": 1,
+            "sa_id": 109,
+            "payload_json": {
+              "command": "toggle",
+              "cycle_id": 1,
+              "did": "device-demo",
+              "delay_time": 4,
+              "value": null
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

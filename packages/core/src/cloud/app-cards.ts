@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Mi Home TCA protocol reference: ZZX-Cui/zzx-mijia-app-cli (GPL-3.0-or-later).
-import { AppTca } from '../schemas/cloud-app.js';
-import { ConfigError, SchemaError } from '../transport/errors.js';
+import { AppTca, AppTcaVendorAction, AppTcaVendorInput } from '../schemas/cloud-app.js';
+import { ConfigError, SchemaError, XggError } from '../transport/errors.js';
 import {
   APP_SCENE_SERVICE,
   type AppAutomationClient,
@@ -20,9 +20,13 @@ interface ValueField {
   fixed?: Scalar;
   textLimit?: number;
 }
-interface ActionCard {
+interface ActionCardIdentity {
   name: string;
   saId: number;
+}
+interface MiotActionCard extends ActionCardIdentity {
+  dialect?: never;
+  parameterized?: never;
   address: Address;
   property?: CloudProperty;
   value?: Scalar;
@@ -30,6 +34,17 @@ interface ActionCard {
   fields?: ValueField[];
   virtual?: true;
 }
+type Dialect = 'miot' | 'vendor';
+type ActionCard =
+  | MiotActionCard
+  | (ActionCardIdentity & {
+      dialect: 'vendor';
+      command: string;
+      value: Scalar | null;
+      parameterized?: never;
+    })
+  | (ActionCardIdentity & { dialect: Dialect; command: string; parameterized: true });
+
 interface InputCard {
   name: string;
   key: string;
@@ -45,6 +60,7 @@ interface InputCard {
   sustained?: boolean;
   property?: CloudProperty;
   virtualKey?: string;
+  parameterized?: true;
 }
 
 const domain = { domain: 'cloud' } as const;
@@ -66,6 +82,14 @@ const truthyFlag = (value: unknown) => value === true || value === 1;
 const nameOf = (value: unknown) =>
   typeof value === 'string' && value.trim() && value.length <= 256 ? value : undefined;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+function hasParameters(row: JsonObject): boolean {
+  return (
+    ['plug_id', 'attr', 'attr_new', 'extra'].some((key) => row[key] != null && row[key] !== '') ||
+    truthyFlag(row.need_fill) ||
+    row.need_fill === '1'
+  );
+}
 
 function hasValidValue(property: CloudProperty, value: unknown): value is Scalar {
   if (!isScalar(value)) return false;
@@ -106,12 +130,13 @@ function actionCard(card: JsonObject, spec: CloudDeviceSpec): ActionCard | undef
   const payload = asObject(card.payload);
   const name = nameOf(card.name);
   const saId = numericId(card.sa_id);
+  const protocol = numericId(card.protocol_type);
   if (
     !payload ||
     !name ||
     !iid(saId) ||
     numericId(card.type) !== 0 ||
-    numericId(card.protocol_type) !== 2 ||
+    (protocol !== 1 && protocol !== 2) ||
     typeof payload.command !== 'string'
   )
     return;
@@ -119,6 +144,39 @@ function actionCard(card: JsonObject, spec: CloudDeviceSpec): ActionCard | undef
   const command = payload.command.startsWith(prefix)
     ? payload.command.slice(prefix.length)
     : payload.command;
+  if (protocol === 1) {
+    const parsed = AppTcaVendorAction.safeParse(card);
+    if (
+      !parsed.success ||
+      !payload.command.startsWith(prefix) ||
+      !/^[A-Za-z_][\w-]*$/.test(command)
+    )
+      return;
+    const base = { name, saId, command, dialect: 'vendor' as const };
+    const { value } = parsed.data.payload;
+    return !hasParameters(card) && !hasParameters(payload) && (value === null || isScalar(value))
+      ? { ...base, value }
+      : { ...base, parameterized: true };
+  }
+  const standard = miotActionCard(card, spec, payload, command, { name, saId });
+  if (standard) return standard;
+  if (
+    (command === 'action' || command === 'set_properties') &&
+    (hasParameters(card) ||
+      hasParameters(payload) ||
+      (command === 'set_properties' && list(payload.value).length > 1))
+  )
+    return { name, saId, command, dialect: 'miot', parameterized: true };
+}
+
+function miotActionCard(
+  card: JsonObject,
+  spec: CloudDeviceSpec,
+  payload: JsonObject,
+  command: string,
+  { name, saId }: ActionCardIdentity,
+): MiotActionCard | undefined {
+  if (hasParameters(card) || payload.attr_new != null) return;
   if (command === 'action' && !payload.attr) {
     const slot = asObject(payload.value);
     const action = spec.actions.find((a) => a.siid === slot?.siid && a.aiid === slot?.aiid);
@@ -142,7 +200,7 @@ function actionCard(card: JsonObject, spec: CloudDeviceSpec): ActionCard | undef
       action.name === 'play-text' &&
       action.inputs.length === 1 &&
       action.inputs[0]?.format === 'string';
-    if (payload.plug_id && payload.plug_id !== 'set_then_param' && !tts) return;
+    if (payload.plug_id && !virtual && !tts) return;
     const fields: ValueField[] = [];
     for (const [index, property] of action.inputs.entries()) {
       const ref = asObject(input[index]);
@@ -207,25 +265,19 @@ function inputCards(
   if (
     card.src !== 'device' ||
     !iid(scId) ||
-    !iid(protocol) ||
+    (protocol !== 1 && protocol !== 2) ||
     !Number.isSafeInteger(valueType) ||
     typeof card.key !== 'string'
   )
     return [];
-  const key = card.key
-    .replace(`event.${spec.device.model}.`, 'event.')
-    .replace(`prop.${spec.device.model}.`, 'prop.');
-  const match = /^(prop|event)\.([1-9]\d*)\.([1-9]\d*)$/.exec(key);
-  if (!match) return [];
-  const property = spec.properties.find(
-    (p) => p.siid === Number(match[2]) && p.piid === Number(match[3]),
-  );
-  const isEvent = match[1] === 'event';
+  const kind = card.key.startsWith('event.') ? 'event' : 'prop';
+  const prefix = `${kind}.${spec.device.model}.`;
+  const key = card.key.startsWith(prefix) ? `${kind}.${card.key.slice(prefix.length)}` : card.key;
+  const isEvent = kind === 'event';
   const sustained = truthyFlag(card.can_sustained);
   if (condition) {
     if (
       isEvent ||
-      !property?.access.some((access) => access === 'read' || access === 'notify') ||
       [101, 103, 104, 108].includes(numericId(card.tr_id)) ||
       !(
         numericId(card.tr_id) > 0 ||
@@ -238,12 +290,12 @@ function inputCards(
     )
       return [];
   } else if (
-    (isEvent ? !events.has(key) : !property?.access.includes('notify')) ||
     truthyFlag(card.is_condition_only) ||
     truthyFlag(card.only_condition) ||
     card.is_trigger === false
-  )
+  ) {
     return [];
+  }
   const preferredName = condition
     ? (nameOf(card.name_if_v2) ?? nameOf(card.name_if))
     : (nameOf(card.name_when_v2) ?? nameOf(card.name_when));
@@ -252,17 +304,47 @@ function inputCards(
   const operation = numericId(card.value_operation ?? 0);
   const version = numericId(card.data_ver ?? 0);
   if (!Number.isSafeInteger(operation) || !Number.isSafeInteger(version)) return [];
-  const base = {
-    name,
-    key,
-    scId,
-    protocol,
-    valueType,
-    operation,
-    version,
-    sustained,
-    ...(!isEvent && property && { property }),
-  };
+  const base = { name, key, scId, protocol, valueType, operation, version, sustained };
+  if (protocol === 1) {
+    const parsed = AppTcaVendorInput.safeParse(card);
+    if (!parsed.success || !/^(?:event\.[A-Za-z_][\w-]*|prop\.[\w-]+)$/.test(key)) return [];
+    return isEvent &&
+      parsed.data.value_type === 5 &&
+      parsed.data.value === '' &&
+      !hasParameters(card)
+      ? [{ ...base, sustained: false, value: '' }]
+      : [{ ...base, parameterized: true }];
+  }
+  const match = /^(prop|event)\.([1-9]\d*)\.([1-9]\d*)$/.exec(key);
+  if (!match) return [];
+  const property = spec.properties.find(
+    (p) => p.siid === Number(match[2]) && p.piid === Number(match[3]),
+  );
+  const verifiedTarget = condition
+    ? property?.access.some((access) => access === 'read' || access === 'notify')
+    : isEvent
+      ? events.has(key)
+      : property?.access.includes('notify');
+  const standard = verifiedTarget
+    ? miotInputCards(
+        card,
+        spec,
+        { ...base, ...(!isEvent && property && { property }) },
+        isEvent,
+        condition,
+      )
+    : [];
+  return standard.length || !hasParameters(card) ? standard : [{ ...base, parameterized: true }];
+}
+
+function miotInputCards(
+  card: JsonObject,
+  spec: CloudDeviceSpec,
+  base: InputCard,
+  isEvent: boolean,
+  condition: boolean,
+): InputCard[] {
+  const { key, property, valueType } = base;
   const attrs = templateAttributes(card.value);
   if (
     !condition &&
@@ -282,7 +364,8 @@ function inputCards(
       const paramId = Number(first.key.split('.').at(-1));
       if (
         spec.properties.some(
-          (p) => p.siid === Number(match[2]) && p.piid === paramId && p.format === 'string',
+          (p) =>
+            p.siid === Number(key.split('.')[1]) && p.piid === paramId && p.format === 'string',
         )
       ) {
         return [{ ...base, virtualKey: first.key }];
@@ -361,6 +444,7 @@ export interface AppCatalogue {
   actions: Map<string, ActionCard>;
   triggers: Map<string, InputCard>;
   conditions: Map<string, InputCard>;
+  rawCards: Map<string, JsonObject>;
 }
 
 function eventAddresses(raw: unknown): Set<string> {
@@ -381,19 +465,22 @@ export async function appCatalogue(
   homeId: string,
   did: string,
 ): Promise<AppCatalogue> {
-  const [home, spec] = await Promise.all([
+  const [home, device] = await Promise.all([
     client.home(homeId),
-    client.devices.deviceSpec({ homeId, did }),
+    client.devices.resolveDevice({ homeId, did }),
   ]);
-  if (spec.device.home_id !== homeId || spec.device.did !== did)
+  if (device.home_id !== homeId || device.did !== did)
     invalid('App card device must belong to this home');
-  const events = eventAddresses(await client.transport.getSpec(spec.specType));
-  const result: AppCatalogue = {
-    device: spec.device,
-    actions: new Map(),
-    triggers: new Map(),
-    conditions: new Map(),
-  };
+  return compileAppCatalogue(client, homeId, device, tcaGroups(client, home, did));
+}
+
+type TcaGroup = ReturnType<typeof AppTca.parse>['TCA_list']['model_TCA_list'][number];
+
+async function* tcaGroups(
+  client: AppAutomationClient,
+  home: { id: string; uid: number },
+  did?: string,
+) {
   const seen = new Set<string>();
   let cursor: JsonObject = {};
   for (let page = 0; page < 25; page++) {
@@ -401,49 +488,122 @@ export async function appCatalogue(
       AppTca,
       await client.transport.request(`${APP_SCENE_SERVICE}GetSceneTCAConfigV3`, {
         app_version: 13,
-        query_type: 1,
+        query_type: did ? 1 : 2,
         with_spec: 1,
         limit: 20,
         status_filter: 1,
-        home_data_list: [{ home_id: homeId, owner_uid: home.uid, did: [did] }],
+        home_data_list: [{ home_id: home.id, owner_uid: home.uid, did: did ? [did] : [] }],
         ...cursor,
       }),
       'scene cards',
     );
-    for (const group of reply.TCA_list.model_TCA_list) {
-      if (
-        group.model !== spec.device.model ||
-        (group.dids && !group.dids.some((d) => (typeof d === 'string' ? d : d.did) === did))
-      )
-        continue;
-      for (const raw of group.value?.action_list ?? []) {
-        const card = asObject(raw);
-        if (!card || !applies(card, spec.device)) continue;
-        const action = actionCard(card, spec);
-        if (action)
-          result.actions.set(factualHash(['action', homeId, did, action]).slice(0, 24), action);
-      }
-      for (const raw of group.value?.launch ?? []) {
-        const card = asObject(raw);
-        if (!card || !applies(card, spec.device)) continue;
-        for (const trigger of inputCards(card, spec, events, false)) {
-          result.triggers.set(factualHash(['trigger', homeId, did, trigger]).slice(0, 24), trigger);
-        }
-        for (const condition of inputCards(card, spec, events, true)) {
-          result.conditions.set(
-            factualHash(['condition', homeId, did, condition]).slice(0, 24),
-            condition,
-          );
-        }
-      }
-    }
-    if (!reply.has_more) return result;
+    yield* reply.TCA_list.model_TCA_list;
+    if (!reply.has_more) return;
     const key = factualHash([reply.max_home_id, reply.max_did]);
     if ((!reply.max_home_id && !reply.max_did) || seen.has(key)) break;
     seen.add(key);
     cursor = { max_home_id: reply.max_home_id, max_did: reply.max_did };
   }
   throw new SchemaError('Mi Home App card pagination did not complete', domain);
+}
+
+export async function appHomeCatalogue(client: AppAutomationClient, homeId: string) {
+  const home = await client.home(homeId);
+  const devices = await client.devices.listDevices(homeId);
+  const index = new Map<string, TcaGroup[]>();
+  let bulkFallback = false;
+  try {
+    for await (const group of tcaGroups(client, home)) {
+      for (const entry of group.dids ?? []) {
+        const did = typeof entry === 'string' ? entry : entry.did;
+        const groups = index.get(did) ?? [];
+        groups.push(group);
+        index.set(did, groups);
+      }
+    }
+  } catch (error) {
+    if (
+      !(error instanceof XggError) ||
+      error.code === 'AUTH_REQUIRED' ||
+      error.code === 'AUTH_EXPIRED'
+    )
+      throw error;
+    index.clear();
+    bulkFallback = true;
+  }
+  const catalogues = [];
+  for (const device of devices) {
+    const groups = index.get(device.did)?.filter((group) => group.model === device.model);
+    const source = groups?.length ? 'home' : 'device-fallback';
+    const catalogue = groups?.length
+      ? await compileAppCatalogue(client, homeId, device, groups)
+      : await appCatalogue(client, homeId, device.did);
+    catalogues.push({ ...describeAppCards(catalogue), catalogueSource: source });
+  }
+  return { homeId, bulkFallback, catalogues };
+}
+
+async function compileAppCatalogue(
+  client: AppAutomationClient,
+  homeId: string,
+  device: CloudDeviceSpec['device'],
+  groups: AsyncIterable<TcaGroup> | TcaGroup[],
+): Promise<AppCatalogue> {
+  const did = device.did;
+  let spec: CloudDeviceSpec = { specType: '', properties: [], actions: [], device };
+  let events = new Set<string>();
+  const result: AppCatalogue = {
+    device,
+    actions: new Map(),
+    triggers: new Map(),
+    conditions: new Map(),
+    rawCards: new Map(),
+  };
+  const remember = <T>(
+    rows: Map<string, T>,
+    kind: 'action' | 'trigger' | 'condition',
+    parsed: T,
+    raw: JsonObject,
+  ) => {
+    const id = factualHash([kind, homeId, did, parsed]).slice(0, 24);
+    rows.set(id, parsed);
+    result.rawCards.set(id, raw);
+  };
+  for await (const group of groups) {
+    if (
+      group.model !== spec.device.model ||
+      (group.dids && !group.dids.some((d) => (typeof d === 'string' ? d : d.did) === did))
+    )
+      continue;
+    const applicable = (rows: unknown[] | null | undefined) =>
+      (rows ?? []).flatMap((raw) => {
+        const card = asObject(raw);
+        return card && applies(card, device) ? [card] : [];
+      });
+    const actions = applicable(group.value?.action_list);
+    const inputs = applicable(group.value?.launch);
+    if (
+      !spec.specType &&
+      device.spec_type &&
+      [...actions, ...inputs].some((card) => numericId(card.protocol_type) === 2)
+    ) {
+      spec = { ...(await client.devices.specByType(device.spec_type)), device };
+      events = eventAddresses(await client.transport.getSpec(spec.specType));
+    }
+    for (const card of actions) {
+      const action = actionCard(card, spec);
+      if (action) remember(result.actions, 'action', action, card);
+    }
+    for (const card of inputs) {
+      for (const trigger of inputCards(card, spec, events, false)) {
+        remember(result.triggers, 'trigger', trigger, card);
+      }
+      for (const condition of inputCards(card, spec, events, true)) {
+        remember(result.conditions, 'condition', condition, card);
+      }
+    }
+  }
+  return result;
 }
 
 export function describeAppCards(catalogue: AppCatalogue) {
@@ -453,23 +613,33 @@ export function describeAppCards(catalogue: AppCatalogue) {
       cardId,
       name: c.name,
       key: c.key,
+      dialect: c.protocol === 1 ? ('vendor' as const) : ('miot' as const),
+      parameterized: c.parameterized === true,
       ...(c.range && { range: c.range, operator: c.operator }),
       ...(c.sustained && { sustained: true }),
       ...(c.virtualKey && { virtualEvent: true, valueFormat: 'string' }),
-      ...(!c.range && !c.virtualKey && { fixed: true }),
+      ...(!c.parameterized && !c.range && !c.virtualKey && { fixed: true }),
     }));
   return {
     device,
     actions: [...actions].map(([cardId, c]) => ({
       cardId,
       name: c.name,
-      ...c.address,
-      ...(c.range && { range: c.range }),
-      ...(c.value !== undefined && { fixedValue: c.value }),
-      ...(c.virtual && { virtualEvent: true }),
-      ...(c.fields?.length && {
-        inputs: c.fields.map(({ property, fixed, textLimit }) => ({ property, fixed, textLimit })),
-      }),
+      dialect: c.dialect ?? 'miot',
+      parameterized: c.parameterized === true,
+      ...('command' in c && { command: c.command, saId: c.saId }),
+      ...('address' in c && c.address),
+      ...('range' in c && c.range && { range: c.range }),
+      ...('value' in c && c.value !== undefined && { fixedValue: c.value }),
+      ...('virtual' in c && c.virtual && { virtualEvent: true }),
+      ...('fields' in c &&
+        c.fields?.length && {
+          inputs: c.fields.map(({ property, fixed, textLimit }) => ({
+            property,
+            fixed,
+            textLimit,
+          })),
+        }),
     })),
     triggers: inputs(triggers),
     conditions: inputs(conditions),
@@ -502,9 +672,17 @@ export function wireAppAction(
 ) {
   const card = catalogue.actions.get(ref.cardId);
   if (!card) invalid('App action card changed or is unavailable; reload cards');
+  if (card.parameterized) invalid('This parameterized App action card is read-only');
   const { device } = catalogue;
   let value: unknown;
-  if ('aiid' in card.address) {
+  let command: string;
+  if (card.dialect === 'vendor') {
+    if (ref.value !== undefined || ref.inputs !== undefined)
+      invalid('A fixed vendor App action card does not accept value or inputs');
+    command = card.command;
+    value = card.value;
+  } else if ('aiid' in card.address) {
+    command = 'action';
     if (ref.value !== undefined) invalid('Use inputs for an App action card');
     const fields = card.fields ?? [];
     const inputs = ref.inputs ?? [];
@@ -520,6 +698,7 @@ export function wireAppAction(
     });
     value = { did: device.did, ...card.address, in: args };
   } else {
+    command = 'set_properties';
     if (ref.inputs !== undefined || (!card.range && ref.value !== undefined))
       invalid('This property card does not accept the supplied input');
     const selected = card.range ? checkRange(ref.value, card.range) : card.value;
@@ -527,23 +706,24 @@ export function wireAppAction(
     assertCloudPropertyValue(card.property, selected);
     value = [{ did: device.did, ...card.address, value: selected }];
   }
+  const vendor = card.dialect === 'vendor';
   return {
     group_id: 0,
-    id: order,
+    id: vendor ? card.saId : order,
     order,
     type: 0,
     name: card.name,
     payload: '',
     payload_json: {
-      command: 'aiid' in card.address ? 'action' : 'set_properties',
+      command,
       delay_time: ref.delaySeconds ?? 0,
       device_name: device.name,
       did: device.did,
       model: device.model,
-      uid,
+      ...(!vendor && { uid }),
       value,
     },
-    protocol_type: 2,
+    protocol_type: vendor ? 1 : 2,
     sa_id: card.saId,
     from: 1,
     device_group_id: 0,
@@ -567,6 +747,7 @@ export function wireAppInput(
 ) {
   const card = (condition ? catalogue.conditions : catalogue.triggers).get(ref.cardId);
   if (!card) invalid('App input card changed or is unavailable; reload cards');
+  if (card.parameterized) invalid('This parameterized App input card is read-only');
   const duration = ref.durationSeconds ?? 0;
   if (duration > 0 && !card.sustained) invalid('This card does not support duration');
   let value = card.value;

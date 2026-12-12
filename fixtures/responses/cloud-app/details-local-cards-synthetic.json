@@ -1,0 +1,430 @@
+{
+  "scene_info_list": [
+    {
+      "scene_id": "9000000000000000011",
+      "home_id": "1",
+      "name": "示例卡片覆盖",
+      "type": 1,
+      "local_dev": "demo-hub",
+      "enable": true,
+      "create_time": "1000",
+      "update_time": "1000",
+      "scene_trigger": {
+        "express": 0,
+        "triggers": [
+          {
+            "src": "device",
+            "key": "prop.2.1",
+            "value_json": true,
+            "extra_json": {
+              "did": "device-demo"
+            },
+            "protocol_type": 2,
+            "duration": 60
+          },
+          {
+            "src": "device",
+            "key": "prop.4102",
+            "value_json": {
+              "min": 20,
+              "max": 50
+            },
+            "extra_json": {
+              "did": "device-demo"
+            },
+            "protocol_type": 1
+          },
+          {
+            "src": "device",
+            "key": "event.2.1.1",
+            "value_json": "",
+            "extra_json": {
+              "did": "athena.example-account.example-home",
+              "type": "perception"
+            },
+            "protocol_type": 3
+          },
+          {
+            "src": "timer",
+            "key": "timer.crontab",
+            "value_json": "0 0 7 * * 0,6 *",
+            "extra_json": {
+              "filter": "cn_workday"
+            }
+          },
+          {
+            "src": "user",
+            "key": "user.click",
+            "value_json": null
+          },
+          {
+            "src": "voice",
+            "key": "voice.xiaoai",
+            "value_json": null,
+            "extra_json": {
+              "voice_alias": {
+                "alias": [
+                  "示例语音"
+                ],
+                "use_title": 1
+              }
+            }
+          },
+          {
+            "src": "cloud",
+            "key": "cloud.temperature",
+            "value_json": {
+              "min": 25
+            },
+            "extra_json": {
+              "address": "SYNTHETIC_ADDRESS",
+              "latitude": 0,
+              "longtitude": 0,
+              "device_name": "SYNTHETIC_PHONE",
+              "device_uuid": "SYNTHETIC_PHONE_UUID",
+              "uid": "SYNTHETIC_ACCOUNT",
+              "offset": 0
+            }
+          },
+          {
+            "src": "cloud",
+            "key": "cloud.sunrise",
+            "value_json": "0 0 7 * * * *",
+            "extra_json": {
+              "address": "SYNTHETIC_ADDRESS",
+              "latitude": 0,
+              "longtitude": 0,
+              "device_name": "SYNTHETIC_PHONE",
+              "device_uuid": "SYNTHETIC_PHONE_UUID",
+              "uid": "SYNTHETIC_ACCOUNT",
+              "offset": 0,
+              "wday": [
+                2,
+                4
+              ],
+              "filter": "cn_freeday"
+            }
+          },
+          {
+            "src": "location",
+            "key": "location.leave_fence",
+            "value_json": null,
+            "extra_json": {
+              "address": "SYNTHETIC_ADDRESS",
+              "latitude": 0,
+              "longtitude": 0,
+              "device_name": "SYNTHETIC_PHONE",
+              "device_uuid": "SYNTHETIC_PHONE_UUID",
+              "uid": "SYNTHETIC_ACCOUNT"
+            }
+          }
+        ]
+      },
+      "scene_condition": {
+        "express": 1,
+        "conditions": [
+          {
+            "src": "device",
+            "key": "prop.2.1",
+            "value_json": true,
+            "extra_json": {
+              "did": "device-demo"
+            },
+            "protocol_type": 2,
+            "duration": 60
+          }
+        ]
+      },
+      "scene_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "set_properties",
+              "value": [
+                {
+                  "siid": 2,
+                  "piid": 1,
+                  "value": true
+                }
+              ],
+              "delay_time": 0
+            },
+            "protocol_type": 2,
+            "order": 1
+          },
+          {
+            "type": 101,
+            "payload_json": {
+              "cycle_id": 1,
+              "cycle_num": 3,
+              "interval": 7,
+              "source_cycle_id": 1000000000001,
+              "delay_time": 0
+            },
+            "order": 2
+          },
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "toggle",
+              "value": null,
+              "delay_time": 0,
+              "cycle_id": 1
+            },
+            "protocol_type": 1,
+            "order": 3
+          },
+          {
+            "type": 101,
+            "payload_json": {
+              "cycle_id": 2,
+              "cycle_num": -1,
+              "interval": 1439,
+              "source_cycle_id": 1000000000002,
+              "delay_time": 0
+            },
+            "order": 4
+          },
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "set_properties",
+              "value": [
+                {
+                  "siid": 2,
+                  "piid": 1,
+                  "value": true
+                }
+              ],
+              "delay_time": 0,
+              "cycle_id": 2
+            },
+            "protocol_type": 2,
+            "order": 5
+          },
+          {
+            "type": 4,
+            "payload_json": {
+              "command": "special_command",
+              "device_name": "示例品类",
+              "delay_time": 0,
+              "value": {
+                "command_type": "light-open",
+                "room_id": 100000000001,
+                "filter_dids": [],
+                "sub_command_list": [
+                  {
+                    "sub_command_type": "light-color",
+                    "value_json": 4500,
+                    "value_type": 1
+                  },
+                  {
+                    "sub_command_type": "light-brightness",
+                    "value_json": 50,
+                    "value_type": 1
+                  }
+                ]
+              }
+            },
+            "order": 6
+          },
+          {
+            "type": 4,
+            "payload_json": {
+              "command": "special_command",
+              "device_name": "示例品类",
+              "delay_time": 0,
+              "value": {
+                "command_type": "curtain-position",
+                "filter_dids": [],
+                "sub_command_list": [],
+                "value_json": 77,
+                "value_type": 1
+              }
+            },
+            "order": 7
+          },
+          {
+            "type": 4,
+            "payload_json": {
+              "command": "special_command",
+              "device_name": "示例品类",
+              "delay_time": 0,
+              "value": {
+                "command_type": "curtain-open",
+                "room_id": 100000000002,
+                "filter_dids": [],
+                "sub_command_list": []
+              }
+            },
+            "order": 8
+          },
+          {
+            "type": 3,
+            "payload_json": {
+              "scene_id": "9000000000000000012",
+              "enable": true,
+              "delay_time": 0
+            },
+            "order": 9
+          },
+          {
+            "type": 3,
+            "payload_json": {
+              "scene_id": "9000000000000000011",
+              "enable": false,
+              "delay_time": 5,
+              "extra": "[]"
+            },
+            "order": 10
+          },
+          {
+            "type": 1,
+            "payload_json": {
+              "title": "智能通知",
+              "desc": "示例消息",
+              "delay_time": 0
+            },
+            "order": 11
+          },
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "set_properties",
+              "value": [
+                {
+                  "siid": 2,
+                  "piid": 1,
+                  "value": true
+                }
+              ],
+              "delay_time": 4,
+              "cycle_id": 1
+            },
+            "protocol_type": 2,
+            "order": 12
+          }
+        ]
+      },
+      "scene_else_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "toggle",
+              "value": null,
+              "delay_time": 0
+            },
+            "protocol_type": 1,
+            "order": 1
+          },
+          {
+            "type": 4,
+            "payload_json": {
+              "command": "special_command",
+              "device_name": "示例品类",
+              "delay_time": 0,
+              "value": {
+                "command_type": "light-close",
+                "room_id": 100000000001
+              }
+            },
+            "order": 2
+          }
+        ]
+      },
+      "timewindow": {
+        "from": "0 * * * * * *",
+        "to": "0 * * * * * *",
+        "extra": "daytime",
+        "filter": "cn_workday"
+      }
+    },
+    {
+      "scene_id": "9000000000000000012",
+      "home_id": "1",
+      "name": "示例云端",
+      "type": 0,
+      "local_dev": "",
+      "enable": false,
+      "create_time": "1000",
+      "update_time": "1001",
+      "scene_action": {
+        "actions": [
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "set_properties",
+              "value": [
+                {
+                  "siid": 2,
+                  "piid": 1,
+                  "value": true
+                }
+              ],
+              "delay_time": 0
+            },
+            "protocol_type": 2
+          }
+        ]
+      },
+      "scene_trigger": {
+        "triggers": [
+          {
+            "src": "timer",
+            "key": "timer.crontab",
+            "value_json": "0 0 7 * * * *"
+          }
+        ]
+      }
+    },
+    {
+      "scene_id": "9000000000000000013",
+      "home_id": "1",
+      "name": "示例待匹配",
+      "type": 0,
+      "local_dev": "",
+      "enable": false,
+      "create_time": "1000",
+      "update_time": "1000",
+      "scene_action": {
+        "actions": [
+          {
+            "type": 0,
+            "payload_json": {
+              "did": "device-demo",
+              "command": "set_properties",
+              "value": [
+                {
+                  "siid": 2,
+                  "piid": 1,
+                  "value": true
+                }
+              ],
+              "delay_time": 0
+            },
+            "protocol_type": 2
+          }
+        ]
+      },
+      "scene_trigger": {
+        "triggers": [
+          {
+            "src": "timer",
+            "key": "timer.crontab",
+            "value_json": "0 0 7 * * * *"
+          }
+        ]
+      }
+    }
+  ]
+}

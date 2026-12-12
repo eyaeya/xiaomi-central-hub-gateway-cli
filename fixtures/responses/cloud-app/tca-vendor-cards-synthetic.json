@@ -1,0 +1,203 @@
+{
+  "TCA_list": {
+    "model_TCA_list": [
+      {
+        "model": "demo.switch.sample",
+        "dids": [
+          {
+            "did": "device-demo"
+          }
+        ],
+        "value": {
+          "action_list": [
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": "103",
+              "name": "开",
+              "payload": {
+                "command": "demo.switch.sample.set_power",
+                "value": "on"
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": 105,
+              "name": "参数化场景",
+              "payload": {
+                "command": "demo.switch.sample.set_user_scene",
+                "value": null,
+                "plug_id": "get_action_value"
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": 108,
+              "name": "标准开关",
+              "payload": {
+                "command": "demo.switch.sample.set_properties",
+                "value": [
+                  {
+                    "siid": 2,
+                    "piid": 1,
+                    "value": true
+                  }
+                ]
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": 109,
+              "name": "固定空值",
+              "payload": {
+                "command": "demo.switch.sample.toggle",
+                "value": null
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": 110,
+              "name": "带不透明参数",
+              "payload": {
+                "command": "demo.switch.sample.mode",
+                "value": false,
+                "extra": "[1]"
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": 111,
+              "name": "带数组参数",
+              "payload": {
+                "command": "demo.switch.sample.custom",
+                "value": [
+                  "demo"
+                ]
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": 112,
+              "name": "缺少字面量",
+              "payload": {
+                "command": "demo.switch.sample.missing_value"
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": 113,
+              "name": "标准多属性",
+              "payload": {
+                "command": "demo.switch.sample.set_properties",
+                "value": [
+                  {
+                    "siid": 2,
+                    "piid": 1,
+                    "value": true
+                  },
+                  {
+                    "siid": 2,
+                    "piid": 2,
+                    "value": 50
+                  }
+                ]
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": 114,
+              "name": "标准未标定属性",
+              "payload": {
+                "command": "demo.switch.sample.set_properties",
+                "value": [
+                  {
+                    "siid": 2,
+                    "piid": 1,
+                    "value": true
+                  }
+                ],
+                "attr": {
+                  "attr_id": 9
+                }
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": 115,
+              "name": "标准动作插件",
+              "payload": {
+                "command": "demo.switch.sample.action",
+                "value": {
+                  "siid": 2,
+                  "aiid": 1
+                },
+                "plug_id": "get_action_value"
+              }
+            }
+          ],
+          "launch": [
+            {
+              "src": "device",
+              "protocol_type": 1,
+              "key": "event.demo.switch.sample.click",
+              "value_type": 5,
+              "sc_id": "18",
+              "name": "单击",
+              "value": ""
+            },
+            {
+              "src": "device",
+              "protocol_type": 1,
+              "key": "event.demo.switch.sample.double_click",
+              "value_type": 5,
+              "sc_id": 19,
+              "name": "双击",
+              "value": ""
+            },
+            {
+              "src": "device",
+              "protocol_type": 1,
+              "key": "event.demo.switch.sample.long_click_press",
+              "value_type": 5,
+              "sc_id": 20,
+              "name": "长按",
+              "value": ""
+            },
+            {
+              "src": "device",
+              "protocol_type": 1,
+              "key": "event.demo.switch.sample.custom",
+              "value_type": 5,
+              "sc_id": 21,
+              "name": "参数化事件",
+              "value": "",
+              "extra": "[1]"
+            },
+            {
+              "src": "device",
+              "protocol_type": 1,
+              "key": "prop.demo.switch.sample.4102",
+              "value_type": 99,
+              "sc_id": 22,
+              "name": "旧版阈值",
+              "value": "",
+              "name_if": "旧版状态"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "has_more": false,
+  "max_did": "",
+  "max_home_id": "1"
+}

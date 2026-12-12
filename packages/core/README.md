@@ -16,7 +16,7 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.3.2 发布。新增米家 App 场景、自动化历史和卡片接口，以及独立 App 画像、局域网中枢发现和极客版每日规则模板。CLI 内的 Agent Skill 同步由配套 CLI 管理。
+本包随 xgg v3.4.0 发布。新增米家 App 循环、品类、厂商固定值、通知及日历、语音和天气的计划与写入支持，以及带逐设备回退的家庭卡片目录。CLI 内的 Agent Skill 同步由配套 CLI 管理。
 
 ## 包内容
 

@@ -1,0 +1,74 @@
+{
+  "scene_info_list": [
+    {
+      "home_id": "1",
+      "scene_id": "9000000000000000031",
+      "name": "示例状态维持与启停",
+      "enable": false,
+      "type": 0,
+      "local_dev": "",
+      "scene_trigger": {
+        "express": 1,
+        "triggers": [
+          {
+            "src": "device",
+            "key": "prop.2.1",
+            "protocol_type": 2,
+            "sc_id": 20,
+            "duration": 86340,
+            "extra_json": {"did": "device-demo"},
+            "value_json": true
+          }
+        ]
+      },
+      "scene_condition": {
+        "express": 0,
+        "conditions": [
+          {
+            "src": "device",
+            "key": "prop.2.1",
+            "duration": 60,
+            "value_json": true
+          }
+        ]
+      },
+      "scene_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "order": 1,
+            "group_id": 0,
+            "id": 0,
+            "type": 3,
+            "name": "示例目标",
+            "payload": "",
+            "payload_json": {"delay_time": 0, "enable": true, "scene_id": "9000000000000000032"},
+            "protocol_type": 2,
+            "sa_id": 0,
+            "from": 0,
+            "device_group_id": 0,
+            "nested_scene_info": null,
+            "std_sa_id": "",
+            "option_ids": [],
+            "data_ver": 0,
+            "need_fill": 0
+          }
+        ]
+      },
+      "scene_else_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "order": 1,
+            "id": 11,
+            "type": 3,
+            "name": "关闭 示例目标",
+            "payload_json": {"delay_time": 5, "enable": false, "scene_id": "9000000000000000032", "extra": "[]"},
+            "protocol_type": 2,
+            "from": 1
+          }
+        ]
+      }
+    }
+  ]
+}

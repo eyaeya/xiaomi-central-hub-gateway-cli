@@ -7,6 +7,7 @@ import {
   ConfigError,
   HabitLearningStudyStore,
   appCatalogue,
+  appHomeCatalogue,
   appPlanPreview,
   applyAppScene,
   createCloudTransport,
@@ -20,6 +21,14 @@ import {
 } from '@eyaeya/xgg-core';
 import type { Command } from 'commander';
 import { wrap } from '../action-wrap.js';
+import {
+  APP_EXECUTION_GUIDANCE,
+  addNextHintFlag,
+  buildNextSteps,
+  nextHintOptedOut,
+  printNextStepHintLine,
+  withNextSteps,
+} from '../agent-hints.js';
 import { emit } from '../output.js';
 import { assertAgentModeOrSnapshotsDir } from './_mutation-guard.js';
 import { type CloudOpts, positiveInteger, runtimeOptions } from './cloud-options.js';
@@ -27,7 +36,8 @@ import { type CloudOpts, positiveInteger, runtimeOptions } from './cloud-options
 interface AppOptions extends CloudOpts {
   homeId: string;
   name: string;
-  did: string;
+  did?: string;
+  all?: boolean;
   since: string;
   until?: string;
   maxPages?: string;
@@ -37,6 +47,8 @@ interface AppOptions extends CloudOpts {
   dryRun?: boolean;
   apply?: boolean;
   confirmPlanId?: string;
+  allowUnboundedLoop?: boolean;
+  nextHint?: boolean;
 }
 
 export function epochSeconds(raw: string, label: string): number {
@@ -106,11 +118,21 @@ function output(value: object, opts: AppOptions) {
 }
 
 function attachCreate(group: Command, kind: 'manual' | 'automation') {
-  mutation(home(group.command('create')))
+  const create = mutation(home(group.command('create')));
+  if (kind === 'automation')
+    create.option('--allow-unbounded-loop', 'explicitly allow a loop with count -1');
+  create
     .requiredOption('--body <json-file>', 'JSON definition using App card IDs')
     .option('--dry-run', 'prepare without writing (the default)')
     .option('--apply', 'create a disabled rule after reviewing the preview')
     .option('--confirm-plan-id <sha256>', 'plan ID from the reviewed preview')
+    .addHelpText(
+      'after',
+      '\nDevice triggers and conditions accept durationSeconds on sustained cards. ' +
+        'Use automationId and setEnabled to enable or disable an App automation. ' +
+        'Use category for light and curtain quick controls and review the inferred affected devices. ' +
+        'App automations also accept notify actions, voice and weather triggers, and active window presets.',
+    )
     .action(
       wrap(`app.${kind}.create`, async (_flags, cmd: Command) => {
         const opts = cmd.optsWithGlobals<AppOptions>();
@@ -123,7 +145,9 @@ function attachCreate(group: Command, kind: 'manual' | 'automation') {
         await client.home(opts.homeId);
         const credentials = await readCloudCredentials(runtimeOptions(opts));
         const prepare = () =>
-          prepareAppScene(client, opts.homeId, kind, raw, credentials.userId ?? '');
+          prepareAppScene(client, opts.homeId, kind, raw, credentials.userId ?? '', {
+            allowUnboundedLoop: opts.allowUnboundedLoop === true,
+          });
         const result = save
           ? await appWriteLease(opts.homeId, async () =>
               applyAppScene(client, await prepare(), opts.confirmPlanId ?? '', save),
@@ -155,12 +179,16 @@ export function attachCloudApp(cloud: Command, scene: Command, device: Command) 
     [scene, 'manual'],
     [automation, 'automation'],
   ] as const) {
-    home(group.command('view <scene-id>')).action(
-      wrap(`app.${kind}.view`, async (id: string, _flags, cmd: Command) => {
-        const opts = cmd.optsWithGlobals<AppOptions>();
-        output({ scene: await appClient(cmd).view(opts.homeId, id, kind) }, opts);
-      }),
-    );
+    home(group.command('view <scene-id>'))
+      .description(
+        'Read the App definition, decoded cards, references and available execution metadata',
+      )
+      .action(
+        wrap(`app.${kind}.view`, async (id: string, _flags, cmd: Command) => {
+          const opts = cmd.optsWithGlobals<AppOptions>();
+          output({ scene: await appClient(cmd).view(opts.homeId, id, kind) }, opts);
+        }),
+      );
     attachCreate(group, kind);
   }
   home(automation.command('logs'))
@@ -190,26 +218,42 @@ export function attachCloudApp(cloud: Command, scene: Command, device: Command) 
       }),
     );
   home(automation.command('cards'))
-    .requiredOption('--did <id>', 'device in the selected home')
+    .description('List one device’s cards or browse the full household catalogue')
+    .option('--did <id>', 'device in the selected home')
+    .option('--all', 'browse all devices in the selected home')
     .action(
       wrap('app.automation.cards', async (_flags, cmd: Command) => {
         const opts = cmd.optsWithGlobals<AppOptions>();
-        output(describeAppCards(await appCatalogue(appClient(cmd), opts.homeId, opts.did)), opts);
-      }),
-    );
-  for (const verb of ['enable', 'disable'] as const) {
-    mutation(home(automation.command(`${verb} <scene-id>`))).action(
-      wrap(`app.automation.${verb}`, async (id: string, _flags, cmd: Command) => {
-        const opts = cmd.optsWithGlobals<AppOptions>();
-        const save = prewrite(opts);
+        if (Boolean(opts.did) === Boolean(opts.all))
+          throw new ConfigError('Choose exactly one of --did or --all');
+        const client = appClient(cmd);
         output(
-          await appWriteLease(opts.homeId, () =>
-            setAppAutomationEnabled(appClient(cmd), opts.homeId, id, verb === 'enable', save),
-          ),
+          opts.did
+            ? describeAppCards(await appCatalogue(client, opts.homeId, opts.did))
+            : await appHomeCatalogue(client, opts.homeId),
           opts,
         );
       }),
     );
+  for (const verb of ['enable', 'disable'] as const) {
+    const tag = `app.automation.${verb}`;
+    addNextHintFlag(mutation(home(automation.command(`${verb} <scene-id>`))))
+      .description(
+        `${verb === 'enable' ? 'Enable' : 'Disable'} an App automation and read back its state and execution placement`,
+      )
+      .addHelpText('after', `\n${APP_EXECUTION_GUIDANCE.join('\n')}.\n`)
+      .action(
+        wrap(tag, async (id: string, _flags, cmd: Command) => {
+          const opts = cmd.optsWithGlobals<AppOptions>();
+          const save = prewrite(opts);
+          const result = await appWriteLease(opts.homeId, () =>
+            setAppAutomationEnabled(appClient(cmd), opts.homeId, id, verb === 'enable', save),
+          );
+          const hints = nextHintOptedOut(opts) ? [] : buildNextSteps(tag, result, opts);
+          output(withNextSteps(result, hints), opts);
+          printNextStepHintLine(hints, opts, { contextLabel: 'App automation' });
+        }),
+      );
   }
   mutation(home(device.command('rename')))
     .requiredOption('--did <id>', 'exact device in the selected household')
@@ -220,7 +264,7 @@ export function attachCloudApp(cloud: Command, scene: Command, device: Command) 
         const save = prewrite(opts);
         output(
           await appWriteLease(opts.homeId, () =>
-            renameCloudDevice(appClient(cmd), opts.homeId, opts.did, opts.name, save),
+            renameCloudDevice(appClient(cmd), opts.homeId, opts.did ?? '', opts.name, save),
           ),
           opts,
         );

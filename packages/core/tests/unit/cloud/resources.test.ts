@@ -650,6 +650,33 @@ describe('CloudClient actions and other resources', () => {
       { mutation: true },
     );
   });
+  it('speaker run sends a boolean when the spec declares silent-execution as bool', async () => {
+    // Observed on real speakers (2026-12-12): silent-execution is a bool, so the legacy 0/1 form is rejected.
+    const f = fake();
+    const service = f.spec.services.find((item) => item.iid === 2);
+    const index = service?.properties.findIndex((item) => item.iid === 7) ?? -1;
+    if (!service || index < 0) throw new Error('sample spec has no quiet property');
+    service.properties[index] = {
+      iid: 7,
+      type: 'urn:miot-spec-v2:property:quiet:00000001:example:1',
+      description: 'quiet',
+      format: 'bool',
+      access: [],
+    };
+    f.responses['/miotspec/action'] = { did: 'device-demo', siid: 2, aiid: 2, code: 1 };
+    await f.client.speaker(did, 'Turn on the light', 'run');
+    expect(f.request).toHaveBeenLastCalledWith(
+      '/miotspec/action',
+      { params: { did: 'device-demo', siid: 2, aiid: 2, in: ['Turn on the light', true] } },
+      { mutation: true },
+    );
+    await f.client.speaker(did, 'Turn off the light', 'run', false);
+    expect(f.request).toHaveBeenLastCalledWith(
+      '/miotspec/action',
+      { params: { did: 'device-demo', siid: 2, aiid: 2, in: ['Turn off the light', false] } },
+      { mutation: true },
+    );
+  });
   it('does not claim all scene effects completed after submission', async () => {
     const f = fake();
     expect(await f.client.runScene('scene-demo', '101')).toEqual({

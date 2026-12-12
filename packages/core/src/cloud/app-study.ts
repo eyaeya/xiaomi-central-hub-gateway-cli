@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppHistoryEntry, AppId } from '../schemas/cloud-app.js';
 import { ConfigError } from '../transport/errors.js';
 import type { HabitLearningStudyStore } from '../usecases/habit-learning-store.js';
-import { type AppAutomationClient, appHistoryAttributor, asObject, factualHash } from './app.js';
+import { type AppAutomationClient, appHistoryAttributor, factualHash } from './app.js';
 
 type AppStudyStore = Pick<HabitLearningStudyStore, 'readState' | 'readJournal' | 'withLock'>;
 
@@ -189,17 +189,9 @@ export async function collectAppStudy(
         configScope.outside++;
         return [];
       }
-      const triggers = asObject(scene.definition.scene_trigger)?.triggers;
-      const schedules = Array.isArray(triggers)
-        ? triggers
-            .flatMap((raw) => {
-              const trigger = asObject(raw);
-              return trigger?.src === 'timer' && typeof trigger.value_json === 'string'
-                ? [trigger.value_json]
-                : [];
-            })
-            .slice(0, 64)
-        : [];
+      const schedules = scene.structure.triggers
+        .flatMap((trigger) => (trigger.source === 'timer' && trigger.cron ? [trigger.cron] : []))
+        .slice(0, 64);
       return [
         {
           id: scene.id,
