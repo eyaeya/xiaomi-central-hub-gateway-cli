@@ -1,12 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createHash } from 'node:crypto';
 import {
+  APP_DEFINITION_ITEM_LIMIT,
   AppHistory,
   type AppHistoryEntry,
+  type AppSceneDetail,
   AppSceneDetails,
   AppSceneList,
 } from '../schemas/cloud-app.js';
 import { ConfigError, NotFoundError, SchemaError, XggError } from '../transport/errors.js';
+import {
+  type AppStructuredAction,
+  type JsonObject,
+  asObject,
+  decodeAppAction,
+  decodeAppTrigger,
+  decodeSection,
+  describeAppActions,
+  describeAppTrigger,
+  wireDeviceId,
+} from './app-actions.js';
 import { CloudClient } from './resources.js';
 import type { CloudTransport } from './transport.js';
 
@@ -14,12 +27,7 @@ export const APP_SCENE_SERVICE = '/appgateway/miot/appsceneservice/AppSceneServi
 export const APP_SCENE_VERSION = 20;
 export const APP_HISTORY_DEVICES = 20;
 const domain = { domain: 'cloud' } as const;
-export type JsonObject = Record<string, unknown>;
-export function asObject(value: unknown): JsonObject | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as JsonObject)
-    : undefined;
-}
+export { type JsonObject, asObject } from './app-actions.js';
 
 export function factualHash(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -103,17 +111,24 @@ const visibleKeys = new Set([
   'description',
   'prop_id',
   'param',
+  'cycle_id',
+  'cycle_num',
+  'interval',
+  'source_cycle_id',
+  'enable',
+  'title',
+  'desc',
+  'command_type',
+  'room_id',
+  'filter_dids',
+  'sub_command_list',
+  'sub_command_type',
+  'voice_alias',
+  'alias',
+  'use_title',
+  'wday',
+  'offset',
 ]);
-
-function decodeSection(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  const trimmed = value.trimStart();
-  if (trimmed === 'null' || trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    if (value.length > 128 * 1024) throw new Error('section too large');
-    return JSON.parse(value);
-  }
-  return value;
-}
 
 export function projectBehavior(value: unknown, issues: Set<string>, depth = 0): unknown {
   if (depth > 12) {
@@ -129,27 +144,47 @@ export function projectBehavior(value: unknown, issues: Set<string>, depth = 0):
     return value;
   }
   if (Array.isArray(value)) {
-    if (value.length > 256) issues.add('definition-item-limit');
-    return value.slice(0, 256).map((item) => projectBehavior(item, issues, depth + 1));
+    if (value.length > APP_DEFINITION_ITEM_LIMIT) issues.add('definition-item-limit');
+    return value
+      .slice(0, APP_DEFINITION_ITEM_LIMIT)
+      .map((item) => projectBehavior(item, issues, depth + 1));
   }
   const raw = asObject(value);
   if (!raw) return null;
   const result: JsonObject = {};
+  if (Object.hasOwn(raw, 'uid') || Object.hasOwn(raw, 'device_uuid')) {
+    result.redacted = ['identity'];
+  }
   for (const key of visibleKeys) {
-    if (!Object.hasOwn(raw, key)) continue;
+    const value = raw[key];
+    if (!Object.hasOwn(raw, key) || value === undefined) continue;
     try {
-      const field = key.endsWith('_json') ? decodeSection(raw[key]) : raw[key];
-      result[key] = projectBehavior(field, issues, depth + 1);
+      const field = key.endsWith('_json') ? decodeSection(value) : value;
+      if (key === 'did' && typeof field === 'string' && field.startsWith('athena.')) {
+        result.redacted = ['account'];
+      } else if ((key === 'triggers' || key === 'conditions') && Array.isArray(field)) {
+        if (field.length > APP_DEFINITION_ITEM_LIMIT) issues.add('definition-item-limit');
+        result[key] = field.slice(0, APP_DEFINITION_ITEM_LIMIT).map((input) => {
+          try {
+            const trigger = decodeAppTrigger(input);
+            if (!trigger) return null;
+            const definition = projectBehavior(trigger.definition, issues, depth + 2);
+            return trigger.redacted
+              ? { ...asObject(definition), redacted: trigger.redacted }
+              : definition;
+          } catch {
+            issues.add('unknown-nested-definition');
+            return null;
+          }
+        });
+      } else {
+        result[key] = projectBehavior(field, issues, depth + 1);
+      }
     } catch {
       issues.add('unknown-nested-definition');
     }
   }
   return result;
-}
-
-function wireDeviceId(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.trim()) return value;
-  if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
 }
 
 function collectDeviceReferences(value: unknown, ids: Set<string>): void {
@@ -170,20 +205,24 @@ function collectDeviceReferences(value: unknown, ids: Set<string>): void {
   }
 }
 
-function actionsIn(definition: JsonObject): JsonObject[] {
-  return [definition.scene_action, definition.scene_else_action].flatMap((section) => {
-    const actions = asObject(section)?.actions;
-    return Array.isArray(actions)
-      ? actions.flatMap((raw) => {
-          const action = asObject(raw);
-          return action ? [action] : [];
-        })
-      : [];
-  });
+function summarizeInputs(section: unknown, key: 'triggers' | 'conditions') {
+  const items = asObject(section)?.[key];
+  return Array.isArray(items) ? items.map(describeAppTrigger) : [];
 }
 
 export interface AppSceneView extends AppSceneSummary {
   definition: JsonObject;
+  structure: {
+    triggers: ReturnType<typeof describeAppTrigger>[];
+    conditions: ReturnType<typeof describeAppTrigger>[];
+    actions: AppStructuredAction[];
+    elseActions: AppStructuredAction[];
+  };
+  execution?: {
+    location: 'local' | 'cloud' | 'unmatched';
+    executorDid: string | null;
+    evidence: 'stored-metadata';
+  };
   deviceIds: string[];
   referencedDeviceIds: string[];
   issues: string[];
@@ -191,6 +230,7 @@ export interface AppSceneView extends AppSceneSummary {
     id: string;
     status: 'resolved' | 'missing' | 'cycle' | 'limit';
     name?: string;
+    operation?: 'enable' | 'disable';
     deviceIds?: string[];
   }[];
 }
@@ -278,9 +318,26 @@ export interface AppHistoryResult {
 type SceneIndex = {
   scenes: AppSceneSummary[];
   byId: Map<string, AppSceneSummary>;
-  details: Map<string, ReturnType<typeof AppSceneDetails.parse>[number]>;
+  details: Map<string, AppSceneDetail>;
   issues: string[];
 };
+
+function describeExecution(
+  row: AppSceneDetail | undefined,
+  enabled: boolean | undefined,
+): AppSceneView['execution'] {
+  if (!row) return;
+  const evidence = 'stored-metadata';
+  if (row.type === 1 || row.type === '1') {
+    return { location: 'local', executorDid: row.local_dev || null, evidence };
+  }
+  if (row.type === 0 || row.type === '0') {
+    // Equality is only a heuristic for a disabled rule that has never been matched.
+    const unmatched =
+      enabled === false && row.create_time != null && row.create_time === row.update_time;
+    return { location: unmatched ? 'unmatched' : 'cloud', executorDid: null, evidence };
+  }
+}
 
 export class AppAutomationClient {
   readonly devices: CloudClient;
@@ -363,92 +420,99 @@ export class AppAutomationClient {
   }
 
   private describe(scene: AppSceneSummary, index: SceneIndex): AppSceneView {
-    const candidates = index.byId;
     const issues = new Set(index.issues);
-    const deviceIds = new Set<string>();
     const referencedDeviceIds = new Set<string>();
     const references: AppSceneView['references'] = [];
     const analyzed = new Map<string, string[]>();
-    const walk = (id: string, ancestors: ReadonlySet<string>): JsonObject => {
+    const walk = (id: string, ancestors: ReadonlySet<string>) => {
       const row = index.details.get(id);
       const definition: JsonObject = {};
-      if (!row) {
-        issues.add('definition-unavailable');
-        return definition;
-      }
+      if (!row) issues.add('definition-unavailable');
       const next = new Set([...ancestors, id]);
       const localDevices = new Set<string>();
+      const inspect = (group: unknown) => {
+        if (!Array.isArray(group)) return;
+        for (const input of group.slice(0, 256)) {
+          const decoded = decodeAppTrigger(input);
+          if (!decoded || (decoded.source !== 'device' && decoded.source !== 'device-vendor'))
+            continue;
+          const refs = new Set<string>();
+          collectDeviceReferences(decoded.definition, refs);
+          for (const did of refs) referencedDeviceIds.add(did);
+          if (!refs.size) issues.add('unresolved-device-input');
+        }
+      };
       for (const key of sectionKeys) {
-        if (row[key] == null || row[key] === '') continue;
+        if (row?.[key] == null || row[key] === '') continue;
         try {
           const section = decodeSection(row[key]);
-          if (section !== null && !asObject(section)) throw new Error('Invalid section');
-          collectDeviceReferences(section, referencedDeviceIds);
-          for (const group of [asObject(section)?.triggers, asObject(section)?.conditions]) {
-            if (!Array.isArray(group)) continue;
-            for (const input of group) {
-              if (asObject(input)?.src !== 'device') continue;
-              const refs = new Set<string>();
-              collectDeviceReferences(input, refs);
-              if (!refs.size) issues.add('unresolved-device-input');
-            }
+          const object = asObject(section);
+          if (section !== null && !object) throw new Error('Invalid section');
+          if (key === 'scene_trigger') inspect(object?.triggers);
+          else if (key === 'scene_condition') inspect(object?.conditions);
+          else if (key === 'scene_action' || key === 'scene_else_action') {
+            collectDeviceReferences(section, referencedDeviceIds);
           }
           definition[key] = projectBehavior(section, issues);
         } catch {
           issues.add(`unrecognized-${key}`);
         }
       }
-      for (const action of actionsIn(definition)) {
-        const payload = asObject(action.payload_json);
-        const did = payload?.did ?? asObject(payload?.value)?.did;
-        const referenceId = payload?.scene_id ?? action.scene_id;
-        if (action.type === 2 || action.type === '2') {
-          const target =
-            typeof referenceId === 'string' || typeof referenceId === 'number'
-              ? String(referenceId)
-              : '';
-          if (references.length >= 256) {
-            issues.add('scene-reference-limit');
-            continue;
-          }
-          const ref = candidates.get(target);
-          if (next.has(target)) {
-            references.push({ id: target, status: 'cycle' });
-            continue;
-          }
-          if (ref?.kind !== 'manual' || !index.details.has(target)) {
-            references.push({ id: target, status: 'missing' });
-            continue;
-          }
-          if (next.size >= 16) {
-            references.push({ id: target, status: 'limit' });
-            continue;
-          }
+      const actions = describeAppActions(definition.scene_action, issues);
+      const elseActions = describeAppActions(definition.scene_else_action, issues);
+      for (const action of [...actions, ...elseActions]) {
+        if (action.kind === 'category') issues.add('category-scope-unresolved');
+        if (action.kind === 'device') localDevices.add(action.did);
+        if (action.kind === 'loop') {
+          for (const member of action.actions) localDevices.add(member.did);
+        }
+        if (action.kind !== 'manual-scene' && action.kind !== 'automation-toggle') continue;
+        if (references.length >= 256) {
+          issues.add('scene-reference-limit');
+          continue;
+        }
+        const target = action.sceneId;
+        const ref = index.byId.get(target);
+        if (action.kind === 'automation-toggle') {
+          const operation = action.setEnabled ? 'enable' : 'disable';
+          references.push(
+            ref?.kind === 'automation'
+              ? { id: target, operation, status: 'resolved', name: ref.name }
+              : { id: target, operation, status: 'missing' },
+          );
+        } else if (next.has(target)) {
+          references.push({ id: target, status: 'cycle' });
+        } else if (ref?.kind !== 'manual' || !index.details.has(target)) {
+          references.push({ id: target, status: 'missing' });
+        } else if (next.size >= 16) {
+          references.push({ id: target, status: 'limit' });
+        } else {
           if (!analyzed.has(target)) walk(target, next);
           const devices = analyzed.get(target) ?? [];
           for (const device of devices) localDevices.add(device);
           references.push({ id: target, status: 'resolved', name: ref.name, deviceIds: devices });
-        } else if (typeof did === 'string' || typeof did === 'number') {
-          localDevices.add(String(did));
-        } else if (
-          (action.type !== 1 && action.type !== '1') ||
-          !Number.isFinite(payload?.delay_time)
-        ) {
-          issues.add('unrecognized-action');
         }
       }
       analyzed.set(id, [...localDevices]);
-      for (const did of localDevices) deviceIds.add(did);
-      return definition;
+      return { definition, actions, elseActions };
     };
-    const definition = walk(scene.id, new Set());
-    const enabled = index.details.get(scene.id)?.enable ?? scene.enabled;
+    const { definition, actions, elseActions } = walk(scene.id, new Set());
+    const row = index.details.get(scene.id);
+    const enabled = row?.enable ?? scene.enabled;
+    const execution = describeExecution(row, enabled);
     return {
       ...scene,
       ...(enabled !== undefined && { enabled }),
       definition,
-      deviceIds: [...deviceIds],
-      referencedDeviceIds: [...referencedDeviceIds],
+      structure: {
+        triggers: summarizeInputs(definition.scene_trigger, 'triggers'),
+        conditions: summarizeInputs(definition.scene_condition, 'conditions'),
+        actions,
+        elseActions,
+      },
+      ...(execution && { execution }),
+      deviceIds: issues.has('category-scope-unresolved') ? [] : (analyzed.get(scene.id) ?? []),
+      referencedDeviceIds: [...referencedDeviceIds].filter((did) => !did.startsWith('athena.')),
       issues: [...issues],
       references,
     };
@@ -488,7 +552,9 @@ export class AppAutomationClient {
       if (view.issues.length || view.references.some((ref) => ref.status !== 'resolved'))
         throw incomplete();
       dependencyIds.add(id);
-      for (const ref of view.references) dependencyIds.add(ref.id);
+      for (const ref of view.references) {
+        if (!ref.operation) dependencyIds.add(ref.id);
+      }
     }
     if (dependencyIds.size > 256) throw incomplete();
     return [...dependencyIds].sort().map((id) => {
@@ -594,24 +660,22 @@ export class AppAutomationClient {
         ...entriesOf(row.scene_action, 'actions', true),
         ...entriesOf(row.scene_else_action, 'actions', false),
       ]) {
-        const payload = asObject(decode(action.payload_json ?? action.payload));
-        if (!payload) throw incomplete();
-        if (action.type === 1 || action.type === '1') {
-          if (!Number.isFinite(payload.delay_time)) throw incomplete();
-          continue;
-        }
-        if (action.type === 2 || action.type === '2') {
-          const id = wireDeviceId(payload.scene_id ?? action.scene_id);
-          if (!id || index.byId.get(id)?.kind !== 'manual') throw incomplete();
-          continue;
-        }
-        if (
-          (action.type !== 0 && action.type !== '0') ||
-          typeof payload.command !== 'string' ||
-          !payload.command ||
-          !Object.hasOwn(payload, 'value')
-        )
+        let decoded: ReturnType<typeof decodeAppAction>;
+        try {
+          decoded = decodeAppAction(action);
+        } catch {
           throw incomplete();
+        }
+        if (!decoded) throw incomplete();
+        if (decoded.kind === 'manual-scene') {
+          if (index.byId.get(decoded.summary.sceneId)?.kind !== 'manual') throw incomplete();
+          continue;
+        }
+        if (decoded.kind !== 'device') continue;
+        if (decoded.summary.dialect === 'vendor') continue;
+        const { payload } = decoded;
+        const { command } = decoded.summary;
+        if (!command || !Object.hasOwn(payload, 'value')) throw incomplete();
         const value = asObject(decode(payload.value));
         const outerDid = wireDeviceId(payload.did);
         const innerDid = wireDeviceId(value?.did);
@@ -624,7 +688,7 @@ export class AppAutomationClient {
           throw incomplete();
         const did = outerDid ?? innerDid;
         if (!did) throw incomplete();
-        if (did !== target.did || !/(?:^|\.)action$/.test(payload.command)) continue;
+        if (did !== target.did || !/(?:^|\.)action$/.test(command)) continue;
         if (!Number.isSafeInteger(value?.siid) || !Number.isSafeInteger(value?.aiid))
           throw incomplete();
         if (value?.siid !== target.siid || value.aiid !== target.aiid) continue;

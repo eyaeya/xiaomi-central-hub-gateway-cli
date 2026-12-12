@@ -98,6 +98,21 @@ const readScope = (r: unknown): string =>
       : '<scope>';
 const readVarId = (r: unknown): string =>
   has(r, 'varId') && typeof r.varId === 'string' ? r.varId : readId(r);
+export const APP_EXECUTION_GUIDANCE = [
+  'A new disabled rule with matching creation and update timestamps may show unmatched, pending placement.',
+  'Mi Home re-evaluates placement on enable or save. Disable and re-enable the rule or save it in the App to request another evaluation.',
+  'Local describes rule placement. Individual actions can still depend on the cloud. In the tested rules, a loop led to local placement even with category or automation toggle actions.',
+  'Execution placement is stored configuration metadata. Use logs and device readback for evidence of a run',
+] as const;
+
+function appLogHint(result: unknown): string {
+  const id = (key: 'sceneId' | 'homeId', placeholder: string) => {
+    const value = has(result, key) ? result[key] : undefined;
+    return typeof value === 'string' && /^\d+$/.test(value) ? value : placeholder;
+  };
+  return `xgg cloud automation logs --home-id ${id('homeId', '<HOME_ID>')} --scene-id ${id('sceneId', '<ID>')} --since <ISO_TIMESTAMP>`;
+}
+
 const readNodeId = (r: unknown): string =>
   has(r, 'nodeId') && typeof r.nodeId === 'string' ? r.nodeId : '<thisNode>';
 const readNodeType = (r: unknown, opts: unknown): string =>
@@ -329,6 +344,14 @@ export const NEXT_STEP_RULES: NextStepRule[] = [
     why: 'disable alone usually means you intend to re-enable; call out the next move explicitly (matches the e2e disable→enable→logs loop)',
     lifecycle: 'enabled → enabled',
   },
+  ...(['app.automation.enable', 'app.automation.disable'] as const).map(
+    (command): NextStepRule => ({
+      command,
+      cmd: appLogHint,
+      why: APP_EXECUTION_GUIDANCE.join(' '),
+      lifecycle: 'enabled → observed',
+    }),
+  ),
   {
     command: 'rule.logs',
     match: (r) => has(r, 'entries') && Array.isArray(r.entries) && r.entries.length === 0,

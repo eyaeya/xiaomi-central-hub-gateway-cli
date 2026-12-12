@@ -21,6 +21,12 @@
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。npm 包：[`@eyaeya/xgg-cli`](https://www.npmjs.com/package/@eyaeya/xgg-cli)、[`@eyaeya/xgg-core`](https://www.npmjs.com/package/@eyaeya/xgg-core)。
 
+## v3.4.0：扩展米家 App 自动化
+
+读取循环、品类动作、通知和语音或天气触发器。创建支持属性状态维持、开启或关闭另一条自动化、厂商固定值卡、品类快捷开关、循环、通知和日历筛选。命令 `xgg cloud automation cards --all` 可浏览同一家庭的卡片，按需回退逐台查询。
+
+Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.4.0/skills/xgg-rule-authoring/references/app-automation.md) 开始，核对影响范围、预览并确认后再保存为停用。执行位置表示存储元数据。天气触发的实际时刻需结合运行证据。
+
 ## v3.3.2：用米极桥把 App 生态设备接入极客版
 
 先对照 App 与极客版的设备清单，再检查差异设备的 App 卡片。对部分只能在 App 编排的第三方米家设备，可用[米极桥](skills/xgg-rule-authoring/references/miji-bridge.md)把 App 触发接入极客版，或由极客版触发该设备的 App 动作。

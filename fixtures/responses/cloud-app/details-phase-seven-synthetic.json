@@ -1,0 +1,20 @@
+{
+  "scene_info_list": [
+    {
+      "scene_id": "9000000000000000071",
+      "name": "示例通知与时段",
+      "home_id": "1",
+      "enable": false,
+      "scene_trigger": {
+        "triggers": [
+          {"src": "voice", "key": "voice.xiaoai", "value_type": 5, "sc_id": 1, "value_json": null, "extra_json": {"voice_alias": {"alias": ["验证本地排程"], "use_title": 1}}},
+          {"src": "cloud", "key": "cloud.sunrise", "value_type": 5, "sc_id": 1, "value_json": "0 5 8 * * * *", "extra_json": {"offset": 0, "wday": [0, 1, 2, 3, 4, 5, 6], "filter": "cn_freeday"}}
+        ]
+      },
+      "scene_action": {"actions": [
+        {"type": 1, "payload_json": {"title": "智能通知", "desc": "示例提醒", "delay_time": 0}}
+      ]},
+      "timewindow": {"from": "0 * * * * * *", "to": "0 * * * * * *", "filter": "", "extra": "night", "time_zone": "Asia/Shanghai"}
+    }
+  ]
+}

@@ -24,6 +24,17 @@ import {
 } from '../transport/errors.js';
 import type { CloudTransport } from './transport.js';
 
+export const CLOUD_HOME_LIST_PATH = '/v2/homeroom/gethome_merged';
+export const CLOUD_HOME_LIST_REQUEST = {
+  fg: true,
+  fetch_share: true,
+  fetch_share_dev: true,
+  fetch_cariot: true,
+  limit: 300,
+  app_ver: 7,
+  plat_form: 0,
+} as const;
+
 export interface DeviceSelector {
   did?: string;
   name?: string;
@@ -245,15 +256,7 @@ export class CloudClient {
   async listHomes() {
     const cached = this.cached(this.homeCache);
     if (cached !== undefined) return cached;
-    const raw = await this.transport.request('/v2/homeroom/gethome_merged', {
-      fg: true,
-      fetch_share: true,
-      fetch_share_dev: true,
-      fetch_cariot: true,
-      limit: 300,
-      app_ver: 7,
-      plat_form: 0,
-    });
+    const raw = await this.transport.request(CLOUD_HOME_LIST_PATH, CLOUD_HOME_LIST_REQUEST);
     const homes = parse(CloudHomesResult, raw, 'homes').homelist;
     this.homeCache = {
       expiresAt: this.now() + this.deviceCacheTtlMs,
@@ -674,9 +677,18 @@ export class CloudClient {
 
   async speaker(selector: DeviceSelector, text: string, kind: 'run' | 'play', quiet = true) {
     if (!text.trim()) invalid('Speaker text must not be empty');
+    let silent: unknown = quiet ? 1 : 0;
+    if (kind === 'run') {
+      // Real speakers declare silent-execution as bool; the 0/1 form only matches an integer value list.
+      const spec = await this.deviceSpec(selector);
+      const directive = spec.actions.find((item) =>
+        matchesName(item, item.aiid, 'execute-text-directive'),
+      );
+      if (directive?.inputs[1]?.format === 'bool') silent = quiet;
+    }
     return this.action(selector, {
       action: kind === 'run' ? 'execute-text-directive' : 'play-text',
-      inputs: kind === 'run' ? [text, quiet ? 1 : 0] : [text],
+      inputs: kind === 'run' ? [text, silent] : [text],
     });
   }
 }

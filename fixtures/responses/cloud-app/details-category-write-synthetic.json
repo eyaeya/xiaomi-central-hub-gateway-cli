@@ -1,0 +1,74 @@
+{
+  "scene_info_list": [
+    {
+      "scene_id": "9000000000000000041",
+      "home_id": "1",
+      "name": "示例品类规则",
+      "enable": false,
+      "type": 0,
+      "local_dev": "",
+      "scene_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "group_id": 0,
+            "id": 0,
+            "order": 1,
+            "type": 4,
+            "name": "打开,调至色温4500K,亮度50%",
+            "payload": "",
+            "payload_json": {
+              "command": "special_command",
+              "delay_time": 0,
+              "device_name": "示例甲房照明（灯光和开关）",
+              "value": {
+                "command_type": "light-open",
+                "room_id": 1001,
+                "filter_dids": [],
+                "sub_command_list": [
+                  { "sub_command_type": "light-color", "value_json": 4500, "value_type": 1 },
+                  { "sub_command_type": "light-brightness", "value_json": 50, "value_type": 1 }
+                ]
+              }
+            },
+            "protocol_type": 2,
+            "sa_id": 0,
+            "from": 4,
+            "device_group_id": 0,
+            "nested_scene_info": null,
+            "std_sa_id": "",
+            "option_ids": [],
+            "data_ver": 0,
+            "need_fill": 0
+          }
+        ]
+      },
+      "scene_else_action": {
+        "mode": 1,
+        "actions": [
+          {
+            "group_id": 0,
+            "id": 0,
+            "order": 1,
+            "type": 4,
+            "name": "调节位置至50%",
+            "payload_json": {
+              "command": "special_command",
+              "delay_time": 0,
+              "device_name": "全屋窗帘电机",
+              "value": {
+                "command_type": "curtain-position",
+                "filter_dids": [],
+                "sub_command_list": [],
+                "value_json": 50,
+                "value_type": 1
+              }
+            },
+            "protocol_type": 2,
+            "from": 4
+          }
+        ]
+      }
+    }
+  ]
+}

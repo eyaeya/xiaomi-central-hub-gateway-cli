@@ -71,7 +71,10 @@ RC4/signature 和 session cookies。HTTPS transport 负责顶层 HTTP/API code �
 - 只写属性的 read 预检返回 CONFIG、`details.reason:'property-not-readable'`，
   CLI 可据此保存不可回读的操作审计；其他读取错误不能吞掉后继续写入。
 - `action(selector,{action,inputs})` 使用同样的名称/数字选择与输入数量/类型/范围检查。
-  `speaker(...,'run',quiet)` 默认 quiet=true，映射 `execute-text-directive`，输入 `[text, quiet ? 1 : 0]`；
+  `speaker(...,'run',quiet)` 默认 quiet=true，映射 `execute-text-directive`，输入为 `[text, silent]`：真实音箱把第二个入参
+  `silent-execution` 声明为 `bool`（2026-12-12 在两台音箱上实测），此时发送布尔值；只有规格把它声明为
+  整数取值列表时才发送 `1` / `0`。此前固定发送 `1` / `0`，会被自己的入参校验以
+  `Value must match MIoT format bool` 拒绝，指令从未发出；
   `speaker(...,'play')` 映射 `play-text`，输入 `[text]`，不硬编码特定型号服务编号。
 - 云端属性/动作返回必须匹配请求身份，每项 code 都检查：0 为协议确认、1 为
   `status:'accepted',confirmed:false`，单项操作的其他正负 code 均报错（批量只读按上述逐项错误契约）。协议确认不能替代物理回读。

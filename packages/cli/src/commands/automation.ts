@@ -326,7 +326,7 @@ async function bridgePlan(api: AppAutomationClient, opts: Options) {
   const app = describeAppCards(catalogue);
   const send = app.actions.filter(
     (card) =>
-      card.virtualEvent && card.siid === service.iid && 'aiid' in card && card.aiid === action.iid,
+      card.virtualEvent && 'aiid' in card && card.siid === service.iid && card.aiid === action.iid,
   );
   const receive = app.triggers.filter(
     (card) => card.virtualEvent && card.key === `event.${service.iid}.${event.iid}`,
