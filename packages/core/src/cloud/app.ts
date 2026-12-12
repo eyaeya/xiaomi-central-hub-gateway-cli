@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import {
   APP_DEFINITION_ITEM_LIMIT,
   AppHistory,
@@ -7,6 +7,8 @@ import {
   type AppSceneDetail,
   AppSceneDetails,
   AppSceneList,
+  AppSceneWriteDetails,
+  AppWeatherLocation,
 } from '../schemas/cloud-app.js';
 import { ConfigError, NotFoundError, SchemaError, XggError } from '../transport/errors.js';
 import {
@@ -225,6 +227,12 @@ export interface AppSceneView extends AppSceneSummary {
   };
   deviceIds: string[];
   referencedDeviceIds: string[];
+  deviceUsage: {
+    trigger: string[];
+    condition: string[];
+    action: string[];
+    sceneAction: string[];
+  };
   issues: string[];
   references: {
     id: string;
@@ -244,6 +252,14 @@ export interface AppManualSceneReview {
 
 function canonicalSection(value: unknown, depth = 0): unknown {
   if (depth > 32) throw new ConfigError('App manual scene definition is too deeply nested', domain);
+  if (
+    typeof value === 'number' &&
+    (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
+  )
+    throw new ConfigError(
+      'App definition contains a number that cannot be compared safely',
+      domain,
+    );
   if (Array.isArray(value)) return value.map((item) => canonicalSection(item, depth + 1));
   const row = asObject(value);
   if (!row) return value;
@@ -320,6 +336,7 @@ type SceneIndex = {
   byId: Map<string, AppSceneSummary>;
   details: Map<string, AppSceneDetail>;
   issues: string[];
+  unlistedTarget: boolean;
 };
 
 function describeExecution(
@@ -342,7 +359,10 @@ function describeExecution(
 export class AppAutomationClient {
   readonly devices: CloudClient;
 
-  constructor(readonly transport: CloudTransport) {
+  constructor(
+    readonly transport: CloudTransport,
+    private readonly options: { mutationKey?: string | undefined } = {},
+  ) {
     this.devices = new CloudClient(transport);
   }
 
@@ -392,7 +412,7 @@ export class AppAutomationClient {
     return scenes;
   }
 
-  private async index(homeId: string): Promise<SceneIndex> {
+  private async index(homeId: string, mutationId?: string): Promise<SceneIndex> {
     const home = await this.home(homeId);
     const [scenes, raw] = await Promise.all([
       this.list(homeId),
@@ -403,25 +423,41 @@ export class AppAutomationClient {
         owner_uid: home.uid,
       }),
     ]);
-    const rows = appParse(AppSceneDetails, raw, 'scene detail list');
+    const rows = appParse(
+      mutationId ? AppSceneWriteDetails : AppSceneDetails,
+      raw,
+      'scene detail list',
+    );
     const details: SceneIndex['details'] = new Map();
     const byId = new Map(scenes.map((scene) => [scene.id, scene]));
     const issues: string[] = [];
+    let unlistedTarget = false;
     for (const row of rows) {
-      if (row.home_id != null && row.home_id !== homeId) continue;
+      if (row.home_id != null && row.home_id !== homeId) {
+        if (row.scene_id === mutationId)
+          throw new SchemaError('App automation detail identifies another home', domain);
+        continue;
+      }
       if (!byId.has(row.scene_id)) {
         if (!issues.length) issues.push('detail-without-list-category');
+        if (row.scene_id === mutationId) unlistedTarget = true;
         continue;
       }
       if (details.has(row.scene_id)) throw new SchemaError('Duplicate scene definition', domain);
       details.set(row.scene_id, row);
     }
-    return { scenes, byId, details, issues };
+    return { scenes, byId, details, issues, unlistedTarget };
   }
 
   private describe(scene: AppSceneSummary, index: SceneIndex): AppSceneView {
     const issues = new Set(index.issues);
     const referencedDeviceIds = new Set<string>();
+    const deviceUsage = {
+      trigger: new Set<string>(),
+      condition: new Set<string>(),
+      action: new Set<string>(),
+      sceneAction: new Set<string>(),
+    };
     const references: AppSceneView['references'] = [];
     const analyzed = new Map<string, string[]>();
     const walk = (id: string, ancestors: ReadonlySet<string>) => {
@@ -430,7 +466,8 @@ export class AppAutomationClient {
       if (!row) issues.add('definition-unavailable');
       const next = new Set([...ancestors, id]);
       const localDevices = new Set<string>();
-      const inspect = (group: unknown) => {
+      const isRoot = id === scene.id;
+      const inspect = (group: unknown, role: 'trigger' | 'condition') => {
         if (!Array.isArray(group)) return;
         for (const input of group.slice(0, 256)) {
           const decoded = decodeAppTrigger(input);
@@ -438,7 +475,11 @@ export class AppAutomationClient {
             continue;
           const refs = new Set<string>();
           collectDeviceReferences(decoded.definition, refs);
-          for (const did of refs) referencedDeviceIds.add(did);
+          for (const did of refs) {
+            if (did.startsWith('athena.')) continue;
+            referencedDeviceIds.add(did);
+            if (isRoot) deviceUsage[role].add(did);
+          }
           if (!refs.size) issues.add('unresolved-device-input');
         }
       };
@@ -448,8 +489,8 @@ export class AppAutomationClient {
           const section = decodeSection(row[key]);
           const object = asObject(section);
           if (section !== null && !object) throw new Error('Invalid section');
-          if (key === 'scene_trigger') inspect(object?.triggers);
-          else if (key === 'scene_condition') inspect(object?.conditions);
+          if (key === 'scene_trigger') inspect(object?.triggers, 'trigger');
+          else if (key === 'scene_condition') inspect(object?.conditions, 'condition');
           else if (key === 'scene_action' || key === 'scene_else_action') {
             collectDeviceReferences(section, referencedDeviceIds);
           }
@@ -462,9 +503,13 @@ export class AppAutomationClient {
       const elseActions = describeAppActions(definition.scene_else_action, issues);
       for (const action of [...actions, ...elseActions]) {
         if (action.kind === 'category') issues.add('category-scope-unresolved');
-        if (action.kind === 'device') localDevices.add(action.did);
-        if (action.kind === 'loop') {
-          for (const member of action.actions) localDevices.add(member.did);
+        const members =
+          action.kind === 'loop' ? action.actions : action.kind === 'device' ? [action] : [];
+        for (const member of members) {
+          for (const did of member.targetDids ?? [member.did]) {
+            localDevices.add(did);
+            if (isRoot) deviceUsage.action.add(did);
+          }
         }
         if (action.kind !== 'manual-scene' && action.kind !== 'automation-toggle') continue;
         if (references.length >= 256) {
@@ -489,7 +534,10 @@ export class AppAutomationClient {
         } else {
           if (!analyzed.has(target)) walk(target, next);
           const devices = analyzed.get(target) ?? [];
-          for (const device of devices) localDevices.add(device);
+          for (const device of devices) {
+            localDevices.add(device);
+            if (isRoot) deviceUsage.sceneAction.add(device);
+          }
           references.push({ id: target, status: 'resolved', name: ref.name, deviceIds: devices });
         }
       }
@@ -513,22 +561,131 @@ export class AppAutomationClient {
       ...(execution && { execution }),
       deviceIds: issues.has('category-scope-unresolved') ? [] : (analyzed.get(scene.id) ?? []),
       referencedDeviceIds: [...referencedDeviceIds].filter((did) => !did.startsWith('athena.')),
+      deviceUsage: {
+        trigger: [...deviceUsage.trigger],
+        condition: [...deviceUsage.condition],
+        action: [...deviceUsage.action],
+        sceneAction: [...deviceUsage.sceneAction],
+      },
       issues: [...issues],
       references,
     };
   }
 
   async view(homeId: string, id: string, kind?: AppSceneKind) {
+    return (await this.readback(homeId, id, kind)).scene;
+  }
+
+  async readback(homeId: string, id: string, kind?: AppSceneKind, verifyWeather = false) {
     const index = await this.index(homeId);
     const scene = index.scenes.find((item) => item.id === id && (!kind || item.kind === kind));
     if (!scene)
       throw new NotFoundError('App scene was not found in this home and category', domain);
-    return this.describe(scene, index);
+    return {
+      scene: this.describe(scene, index),
+      ...(verifyWeather && {
+        weatherFingerprint: this.weatherFingerprint(index.details.get(id)?.scene_trigger),
+      }),
+    };
+  }
+
+  /** Compare private weather settings without adding them to the public projection. */
+  weatherFingerprint(section: unknown): string | undefined {
+    const group = asObject(decodeSection(section));
+    if (!Array.isArray(group?.triggers)) return;
+    const locations = group.triggers.flatMap((raw: unknown, index: number) => {
+      const trigger = asObject(raw);
+      if (trigger?.src !== 'cloud') return [];
+      const extra = asObject(decodeSection(trigger.extra_json));
+      const location = AppWeatherLocation.safeParse({
+        address: extra?.address,
+        latitude: extra?.latitude,
+        longitude: extra?.longtitude,
+      });
+      if (!location.success)
+        throw new SchemaError('App weather location could not be verified', domain);
+      return [[index, location.data]];
+    });
+    if (!locations.length) return;
+    if (!this.options.mutationKey)
+      throw new ConfigError('App mutation verification key is unavailable', domain);
+    return createHmac('sha256', this.options.mutationKey)
+      .update(JSON.stringify(['app-weather-locations', locations]))
+      .digest('hex');
   }
 
   async views(homeId: string) {
     const index = await this.index(homeId);
     return index.scenes.map((scene) => this.describe(scene, index));
+  }
+
+  private async automationWriteTarget(homeId: string, id: string) {
+    if (!/^[1-9]\d{0,127}$/.test(id))
+      throw new ConfigError('Provide the exact App automation ID as a decimal string', domain);
+    const index = await this.index(homeId, id);
+    const summary = index.byId.get(id);
+    if (!summary) {
+      if (index.unlistedTarget)
+        throw new SchemaError('App automation list and detail disagree', domain);
+      return;
+    }
+    if (summary.kind !== 'automation')
+      throw new ConfigError('Target is not an App automation in the selected home', domain);
+    const detail = index.details.get(id);
+    if (!detail) throw new SchemaError('App automation details are not available', domain);
+    if (
+      detail.name !== summary.name ||
+      (detail.enable != null && summary.enabled !== undefined && detail.enable !== summary.enabled)
+    )
+      throw new SchemaError('App automation list and detail disagree', domain);
+    const scene = this.describe(summary, index);
+    if (scene.enabled === undefined)
+      throw new SchemaError('Cannot determine App automation state', domain);
+    const wire = asObject(detail);
+    if (!wire) throw new SchemaError('App automation wire definition is unavailable', domain);
+    return { detail, index, scene, wire, enabled: scene.enabled };
+  }
+
+  async automationStateForWrite(homeId: string, id: string) {
+    return (await this.automationWriteTarget(homeId, id))?.scene;
+  }
+
+  /** Internal write evidence. The wire and its private comparison key must stay in memory. */
+  async automationForMutation(homeId: string, id: string, includeDependents = false) {
+    const record = await this.automationWriteTarget(homeId, id);
+    if (!record) return;
+    const { detail, index, scene, wire, enabled } = record;
+    if (!this.options.mutationKey)
+      throw new ConfigError('App mutation verification key is unavailable', domain);
+    let privateDefinition: string;
+    try {
+      privateDefinition = factualHash(
+        sectionKeys.map((key) => canonicalSection(decodeSection(detail[key]))),
+      );
+    } catch {
+      throw new SchemaError('App automation wire definition cannot be compared', domain);
+    }
+    const referencedBy = includeDependents
+      ? index.scenes.flatMap((other) => {
+          if (other.id === id) return [];
+          const view = this.describe(other, index);
+          return view.references.some((ref) => ref.id === id)
+            ? [{ id: other.id, name: other.name, kind: other.kind }]
+            : [];
+        })
+      : [];
+    return {
+      scene,
+      enabled,
+      createTime: detail.create_time,
+      // Bind even hidden fields without publicly exposing an unkeyed digest of private data.
+      revision: createHmac('sha256', this.options.mutationKey)
+        .update(JSON.stringify({ scene, wire, referencedBy }))
+        .digest('hex'),
+      privateDefinition,
+      referencedBy,
+      wire,
+    };
   }
 
   async reviewManualScenes(

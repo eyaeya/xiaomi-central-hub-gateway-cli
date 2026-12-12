@@ -13,7 +13,28 @@ export const CloudHome = z.object({
     .array(z.object({ id: Id, name: z.string(), dids: z.array(Id).nullable().optional() }))
     .optional(),
 });
-export const CloudHomesResult = z.object({ homelist: z.array(CloudHome) });
+const moreRooms = z.union([z.boolean(), z.literal(0), z.literal(1)]).transform(Boolean);
+const roomCursor = z.union([Id, z.literal('')]).nullish();
+export const CloudHomesResult = z.object({
+  homelist: z.array(CloudHome),
+  has_more: moreRooms.optional(),
+  max_id: roomCursor,
+});
+export const CloudHomeRoomsPage = z.object({
+  has_more: moreRooms,
+  max_id: roomCursor,
+  info: z
+    .array(
+      z.object({
+        id: Id,
+        roomlist: z
+          .array(z.object({ id: Id, dids: z.array(Id).max(300).nullish() }))
+          .max(300)
+          .optional(),
+      }),
+    )
+    .max(300),
+});
 export const CloudDevice = z.object({
   did: Id,
   name: z.string(),
@@ -24,8 +45,22 @@ export const CloudDevice = z.object({
 });
 // owner is a marker used only to select shared devices; never included in output.
 const CloudDeviceWithOwner = CloudDevice.extend({ owner: z.unknown().optional() });
+const groupMembership = z.object({
+  member_list: z.object({
+    member_ship: z.record(z.string().min(1).max(128), z.unknown()),
+  }),
+});
+const homeDevice = CloudDevice.extend({ extra: z.unknown().optional() }).transform(
+  ({ extra, ...device }) => {
+    if (!device.did.startsWith('group.')) return device;
+    const group = groupMembership.safeParse(extra);
+    if (!group.success) return device;
+    const members = Object.keys(group.data.member_list.member_ship);
+    return members.length <= 256 ? { ...device, groupMembers: members } : device;
+  },
+);
 export const CloudDevicesResult = z.object({
-  device_info: z.array(CloudDevice).default([]),
+  device_info: z.array(homeDevice).default([]),
   has_more: z.boolean().optional(),
   max_did: z.string().optional(),
 });

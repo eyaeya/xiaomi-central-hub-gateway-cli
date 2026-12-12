@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Xiaomi cloud wire protocol, adapted from Do1e/mijia-api 5.0.0.
  * miutils.py credits Sammy Svensson's MIT-licensed micloud implementation.
@@ -87,7 +86,12 @@ export function encodeCloudRequest(
 // JSON numbers lose the low bits of Xiaomi's 64-bit scene identifiers. Rewrite
 // only exact integer tokens under explicitly selected object keys. Matching
 // complete JSON strings keeps quoted payloads and decimal numbers untouched.
-function parseCloudJson(text: string, exactIntegers: ReadonlySet<string> | undefined): unknown {
+export const APP_SCENE_INTEGER_IDS: ReadonlySet<string> = new Set(['scene_id', 'home_id']);
+
+export function parseCloudJson(
+  text: string,
+  exactIntegers: ReadonlySet<string> | undefined,
+): unknown {
   const json = exactIntegers?.size
     ? text.replace(
         /("(?:[^"\\]|\\[\s\S])*")(?:(\s*:\s*)(-?(?:0|[1-9]\d*))(?=\s*[,}]))?/g,

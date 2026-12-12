@@ -7,6 +7,7 @@ import {
   AppLoopMember,
   AppLoopPayload,
 } from '../schemas/cloud-app.js';
+import { APP_SCENE_INTEGER_IDS, parseCloudJson } from './crypto.js';
 
 export type JsonObject = Record<string, unknown>;
 
@@ -21,7 +22,7 @@ export function decodeSection(value: unknown): unknown {
   const trimmed = value.trimStart();
   if (trimmed === 'null' || trimmed.startsWith('{') || trimmed.startsWith('[')) {
     if (value.length > 128 * 1024) throw new Error('section too large');
-    return JSON.parse(value);
+    return parseCloudJson(value, APP_SCENE_INTEGER_IDS);
   }
   return value;
 }
@@ -73,6 +74,7 @@ export function appCategoryFields(raw: unknown) {
   if (!parsed.success) return;
   const value = parsed.data;
   return {
+    delay_time: number(payload.delay_time),
     command_type: value.command_type,
     room_id: value.room_id,
     filter_dids: value.filter_dids ?? [],
@@ -97,8 +99,22 @@ export function decodeAppAction(raw: unknown, issues?: Set<string>) {
   switch (kindId) {
     case '0': {
       const outerDid = wireDeviceId(payload.did);
-      const did = outerDid ?? wireDeviceId(asObject(decodeSection(payload.value))?.did);
+      const value = decodeSection(payload.value);
+      const nestedDid = wireDeviceId(asObject(value)?.did);
+      const writtenDids =
+        payload.command === 'set_properties' && Array.isArray(value)
+          ? value.slice(0, 256).flatMap((entry) => {
+              const write = asObject(entry);
+              const did = wireDeviceId(write?.did);
+              return did && Number.isSafeInteger(write?.siid) && Number.isSafeInteger(write?.piid)
+                ? [did]
+                : [];
+            })
+          : [];
+      if (Array.isArray(value) && value.length > 256) issues?.add('device-action-target-limit');
+      const did = outerDid ?? nestedDid ?? writtenDids[0];
       if (!did || (Object.hasOwn(payload, 'cycle_id') && loopMemberOf === undefined)) return;
+      const targetDids = [...new Set([did, ...writtenDids])];
       const protocol = action.protocol_type;
       const dialect =
         protocol === 1 || protocol === '1'
@@ -111,6 +127,7 @@ export function decodeAppAction(raw: unknown, issues?: Set<string>) {
         summary: {
           kind: 'device' as const,
           did,
+          ...(targetDids.length > 1 && { targetDids }),
           command: string(payload.command),
           dialect,
           delaySeconds,

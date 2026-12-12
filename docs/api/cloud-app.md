@@ -1,5 +1,8 @@
 # 米家 App 自动化
 
+用户选侧与极客版优先策略见 [随包自动化选侧指南](../../skills/xgg-rule-authoring/references/automation-targets.md)。
+CLI 的用户输入语法和完整示例见 [随包 App 规则输入参考](../../skills/xgg-rule-authoring/references/app-rule-schema.md)。
+
 HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选定的家庭内调用，读写动作使用各自的确认规则。响应 schema 见 `schemas/cloud-app.ts`，脱敏 synthetic 样本见 `fixtures/responses/cloud-app/`，由 `cloud-app.test.ts` 逐项注册。
 
 | POST 路径 | 请求要点 | 响应契约 |
@@ -8,13 +11,16 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 | `AppSceneService/GetSceneList` | 同上，按 scene ID 合并分类和详情 | `AppSceneDetails` / details |
 | `AppSceneService/GetSceneTCAConfigV3` | `app_version: 13`、家庭和设备列表、游标 | `AppTca` / tca |
 | `/scene/history` | `did` 列表、`command: history`、秒级 `timestamp`、`limit ≤ 50`、`combine: 1` | `AppHistory` / history |
-| `AppSceneService/Edit` | `scene_id: "0"`，已复核动作和条件，`enable: false` | `AppSceneAck` / edit |
+| `AppSceneService/Edit` | 新建用 `scene_id: "0"` 及停用初值。编辑、改名用已有 ID 和完整定义，原启停状态保留 | `AppSceneAck` / edit |
+| `AppSceneService/Delete` | `app_version: 14`、精确 `scene_id`、`home_id`、`owner_uid` | `AppSceneDeleteAck` / delete，最终以两份读回的精确缺失确认 |
 | `AppSceneService/SetSceneStatus` | `app_version: 14`、用户家庭、目标 ID、一致的 `enable` 与 `status` | `AppSceneStatusAck` / status |
 | `/device/rename` | `did`、`newName`、`is_group: false`、`app_version: 1` | `AppRenameAck` / rename |
 
 `AppSceneService` 的完整前缀是 `/appgateway/miot/appsceneservice/AppSceneService/`。版本用于 App 查询协议。既有 `cloud scene list|run` 的手动场景契约保留。App 规则通过 scene ID 和家庭 ID 关联，无法解释的定义按部分结果展示。引用其他手动场景时，结果展开实际控制设备并报告缺失、循环和展开上限。
 
 ### 读取本地执行卡片
+
+`automation diagnose --device <DID>` 用精确 DID 查找已识别的设备参与角色。App 区分触发、条件、直接动作和经手动场景的动作，极客版区分监听、查询和动作。App 通过同家庭设备清单的显式成员关系补充一层设备组命中。品类作用、未知卡片、未读详情和未取得的组成员关系都可能留下覆盖缺口。具体证据看 `configurationCoverage`、规则的 `issues` 和 `deviceMatches`。日志窗沿用所选 DID 的分页范围。 `overlappingDeviceIds` 只对照两侧配置中同一精确动作 DID。
 
 `GetSceneList` 的详情段接受对象或 JSON 字符串。详情输出保留原有 `scene.definition` 投影，并在 `scene.structure` 中分别列出 `triggers`、`conditions`、`actions` 和 `elseActions`。以下载荷契约与 `details-local-cards-synthetic.json` 一起验收。
 
@@ -51,6 +57,15 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 App 动作 `{ "automationId": "<AUTOMATION_ID>", "setEnabled": false, "delaySeconds": 5 }` 关闭指定的同家庭自动化。新信封是 `type: 3`、`id: 0`、`from: 0`，载荷包含 `scene_id`、`enable` 和 `delay_time`，名称取自目标。主分支和否则分支共用此编码。阶段 2 的读回样例见 `details-sustained-toggle-synthetic.json`。
 
 预览的 `automationToggles` 列出目标 ID、名称、当前状态、期望状态、分支和延时。关闭已启用规则时输出 `impact: "disables-enabled-automation"`。计划绑定目标 ID 和名称。写前重查同家庭分类和名称，目标内部定义与当前启停状态可以变化。已有的自开关和相互开关无需展开。创建后，开关动作只核对目标 ID、期望状态和延时，允许服务端改写动作标题及信封其他字段。执行位置由服务端决定，创建请求沿用 `type: 0` 的初始值。
+
+### 原地管理已有 App 自动化
+
+`cloud automation edit|rename|delete <scene-id>` 均先预览，再以同一家庭、同一精确 ID 和确认的计划 ID 提交。
+编辑从严格输入构建全新的规则定义，应用到原 ID。改名复用完整的原始详情，仅更新名称及必要请求字段，并核对创建时间、启用状态和原有动作定义。执行位置继续由服务端判定。删除计划包含可解析的引用，确认要求同家庭的场景清单和详情读回均没有该 ID。
+
+写前在 App 家庭锁内核对最新读回、版本与计划。原始定义使用当前授权材料生成带密钥的确认摘要，快照保存脱敏的旧定义和请求摘要。原始规则中的位置和其他私密字段保留在内存中的回传对象。App 的外部编辑不参与 CLI 本地锁，应用结果用同一精确 ID 确认。对于不确定回执，先执行只读核对。历史或其他业务规则的 App 原始字段无需传给 Agent。
+
+编辑和改名拒绝无法无损回传的数值。原有的保留元数据经写后核对，执行方、更新时间和其他明确由服务端分配的字段允许运行时变化。启停在提交前核实概要与完整定义，提交后核实两份证据。房间品类预览会拒绝不完整的房间归属，品类写后比较包含动作延时。
 
 ### 品类动作创建
 
@@ -98,5 +113,6 @@ App 自动化主分支接受 `{loop: {intervalMinutes, count}, actions: [{did, c
 - 语音触发输入 `{"type":"voice","phrase":"验证本地排程"}`。短语限 64 字符，用常见词，并用真人语音验证。
 - 天气触发用 `{"type":"weather","weather":{"event":"sunset","weekdays":[2,4]}}`，或 `{"type":"weather","weather":{"event":"temperature","direction":"rises-to","threshold":28}}`。`sunrise` 和 `sunset` 的星期和节假日互斥。阈值支持摄氏温度、相对湿度和 `aqi`，其中 App 将 `aqi` 描述为室外 PM2.5 浓度。偏移固定为零。
 - 天气用独立的家庭位置读取，写入使用 App 拼法 `longtitude`。公开家庭、计划预览、快照和错误保持脱敏。日出日落的真实时刻需要运行证据，占位 cron 不参与计划 ID 或语义校验。
+- 天气创建和编辑的计划绑定带密钥的位置摘要，换地址或坐标会要求重新确认。写后单独核对实际位置和触发配置。Core 调用方通过 `AppAutomationClient` 的 `mutationKey` 选项提供当前米家认证密钥，CLI 自动传入。公开结果没有位置或单独的私有摘要。
 
 `cloud automation cards --all --home-id <HOME_ID>` 浏览家庭内设备的卡片。分页使用 `query_type: 2` 和空 DID 列表，报告每台设备的 `catalogueSource`，缺失设备回退逐台查询。指定 `--did` 及写入前重新验证仍使用 `query_type: 1`。全家庭查询最多 25 页，检测重复游标。

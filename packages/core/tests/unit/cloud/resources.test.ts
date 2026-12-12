@@ -135,6 +135,16 @@ const did = { did: 'device-demo' };
 const on = { property: 'on' };
 
 describe('CloudClient safe discovery', () => {
+  it('refuses a device explicitly owned by a different home in a scoped response', async () => {
+    const f = fake();
+    f.responses['/home/home_device_list'] = {
+      device_info: [{ ...sampleDevice, home_id: '102' }],
+    };
+    await expect(
+      f.client.resolveDevice({ homeId: '101', did: sampleDevice.did }),
+    ).rejects.toMatchObject({ code: 'SCHEMA' });
+  });
+
   it('preserves room membership and derives labels without exposing room metadata', async () => {
     const f = fake();
     f.responses['/v2/homeroom/gethome_merged'] = {
@@ -175,6 +185,31 @@ describe('CloudClient safe discovery', () => {
       ],
     };
     expect((await f.client.listDevices())[0]).not.toHaveProperty('room');
+  });
+
+  it('merges room members from the continuation by exact home and room, with bounded coverage', async () => {
+    const f = fake();
+    f.responses['/v2/homeroom/gethome_merged'] = {
+      has_more: 1,
+      max_id: 'next',
+      homelist: [
+        { id: '101', uid: 42, name: 'Example home', roomlist: [{ id: '201', name: 'Study' }] },
+      ],
+    };
+    f.responses['/v2/homeroom/get_dev_room_page'] = {
+      has_more: false,
+      info: [{ id: 101, roomlist: [{ id: 201, dids: ['device-demo', 'device-demo'] }] }],
+    };
+    expect(await f.client.roomAssignmentsComplete()).toBe(true);
+    expect((await f.client.listDevices('101'))[0]?.room_id).toBe('201');
+    expect(f.request).toHaveBeenCalledWith('/v2/homeroom/get_dev_room_page', {
+      start_id: 'next',
+      limit: 150,
+    });
+    f.client.clearCache();
+    f.responses['/v2/homeroom/get_dev_room_page'] = { has_more: true, max_id: 'next', info: [] };
+    expect(await f.client.roomAssignmentsComplete()).toBe(false);
+    expect((await f.client.listDevices('101'))[0]?.room_id).toBeUndefined();
   });
   it('strips secrets and location from homes, rooms and device summaries', async () => {
     const f = fake();

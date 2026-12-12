@@ -32,6 +32,22 @@ function fakeStore(): CloudStore {
 }
 
 describe('cloud transport', () => {
+  it('preserves an App automation identifier before JSON number rounding', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response('{"code":0,"result":{"scene_info_list":[{"scene_id":9007199254740993}]}}'),
+      );
+    const transport = createCloudTransport({
+      authFile: '/auth',
+      store: fakeStore(),
+      fetch: fetcher,
+    });
+    await expect(
+      transport.request('/appgateway/miot/appsceneservice/AppSceneService/GetSceneList', {}),
+    ).resolves.toEqual({ scene_info_list: [{ scene_id: '9007199254740993' }] });
+  });
+
   it('sends encrypted parameters and returns only the parsed result', async () => {
     const fetcher = vi
       .fn<typeof fetch>()

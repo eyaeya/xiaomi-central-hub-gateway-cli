@@ -259,7 +259,9 @@ physical execution. Cloud action snapshots are audit records, not rollback backu
     .action(
       wrap('cloud.home.list', async (_local: unknown, command: Command) => {
         const opts = options(command);
-        output({ homes: await client(opts).listHomes() }, opts);
+        const api = client(opts);
+        const homes = await api.listHomes();
+        output({ homes, roomAssignmentsComplete: await api.roomAssignmentsComplete() }, opts);
       }),
     );
   const scene = cloud.command('scene').description('Cloud scenes');

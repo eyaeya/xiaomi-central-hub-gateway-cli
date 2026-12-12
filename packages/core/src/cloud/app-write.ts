@@ -4,10 +4,17 @@ import {
   type AppLoopInput,
   AppRenameAck,
   AppSceneAck,
+  AppSceneDeleteAck,
   AppSceneInput,
   AppSceneStatusAck,
 } from '../schemas/cloud-app.js';
-import { ConfigError, GatewayError, NotConfirmedError, SchemaError } from '../transport/errors.js';
+import {
+  ConfigError,
+  GatewayError,
+  NotConfirmedError,
+  NotFoundError,
+  SchemaError,
+} from '../transport/errors.js';
 import {
   APP_AUTOMATION_TOGGLE_TYPE,
   appAutomationToggleFields,
@@ -70,7 +77,8 @@ type ScenePlan = {
   homeId: string;
   kind: Kind;
   name: string;
-  enabled: false;
+  enabled: boolean;
+  edit?: { sceneId: string; revision: string; before: AppSceneView };
   definition: JsonObject;
   referencedScenes: AppManualSceneReview[];
   automationToggles?: AutomationToggleReview[];
@@ -211,6 +219,11 @@ export async function prepareAppScene(
   const categoryActions: AppCategoryReview[] = [];
   const loopActions: AppLoopReview[] = [];
   const cycleTime = Date.now();
+  if (
+    refs.some((ref) => 'category' in ref && ref.category.roomId !== undefined) &&
+    !(await client.devices.roomAssignmentsComplete())
+  )
+    invalid('Room assignments are incomplete; cannot review the App category scope');
   const categoryDevices = refs.some((ref) => 'category' in ref)
     ? await client.devices.listDevices(homeId)
     : [];
@@ -337,6 +350,9 @@ export async function prepareAppScene(
     ...definition,
   };
   const projected = projectSceneDefinition(definition);
+  const weatherFingerprint = usesWeather
+    ? client.weatherFingerprint(definition.scene_trigger)
+    : undefined;
   return {
     homeId,
     kind,
@@ -351,6 +367,7 @@ export async function prepareAppScene(
         }),
         ...(usesWeather && { scene_trigger: normalizeAppTriggerGroup(projected.scene_trigger) }),
       },
+      ...(weatherFingerprint && { weatherFingerprint }),
       ...(referencedScenes.length && { referencedScenes: sceneFingerprints(referencedScenes) }),
       ...(categoryActions.length && { categoryScope: categoryScopeFingerprint(categoryActions) }),
     }),
@@ -369,6 +386,116 @@ export async function prepareAppScene(
   };
 }
 
+async function requireAppAutomation(
+  client: AppAutomationClient,
+  homeId: string,
+  id: string,
+  dependents = false,
+) {
+  const record = await client.automationForMutation(homeId, id, dependents);
+  if (!record) throw new NotFoundError('App automation was not found in the selected home', domain);
+  return record;
+}
+
+export async function prepareAppAutomationEdit(
+  client: AppAutomationClient,
+  homeId: string,
+  id: string,
+  raw: unknown,
+  actorUid: string,
+  opts: { allowUnboundedLoop?: boolean } = {},
+) {
+  const current = await requireAppAutomation(client, homeId, id);
+  assertPreservableAppWire(current.wire);
+  const compiled = await prepareAppScene(client, homeId, 'automation', raw, actorUid, opts);
+  const edit = { sceneId: id, revision: current.revision, before: current.scene };
+  return {
+    ...compiled,
+    enabled: current.enabled,
+    edit,
+    planId: factualHash(['edit', id, current.revision, compiled.planId]),
+  };
+}
+
+function updatedAppAutomationBody(
+  wire: JsonObject,
+  home: { id: string; uid: number },
+  sceneId: string,
+  enabled: boolean,
+  changes: JsonObject,
+) {
+  assertPreservableAppWire(wire);
+  // Placement is assigned by the service, including for rules originally stored as local.
+  const { type: _type, local_dev: _executor, ...body } = wire;
+  return {
+    ...body,
+    ...changes,
+    app_version: 14,
+    scene_id: sceneId,
+    home_id: home.id,
+    owner_uid: home.uid,
+    uid: body.uid ?? String(home.uid),
+    enable: enabled,
+  };
+}
+
+function assertPreservableAppWire(wire: JsonObject) {
+  const pending: unknown[] = [wire];
+  while (pending.length) {
+    const item = pending.pop();
+    if (
+      typeof item === 'number' &&
+      (!Number.isFinite(item) || (Number.isInteger(item) && !Number.isSafeInteger(item)))
+    )
+      throw new SchemaError(
+        'App definition contains a number that cannot be safely written back',
+        domain,
+      );
+    if (item && typeof item === 'object') {
+      for (const value of Object.values(item)) pending.push(value);
+    }
+  }
+}
+
+const serviceMetadata = new Set([
+  'name',
+  'scene_id',
+  'home_id',
+  'owner_uid',
+  'uid',
+  'enable',
+  'app_version',
+  'create_time',
+  'update_time',
+  'type',
+  'local_dev',
+  'scene_version',
+  'timespan',
+  'scene_trigger',
+  'scene_condition',
+  'scene_action',
+  'scene_else_action',
+  'timewindow',
+]);
+
+function sameRetainedMetadata(before: JsonObject, actual: JsonObject) {
+  const exact = (value: unknown, depth = 0): unknown => {
+    if (depth > 32) invalid('App metadata is too deeply nested to verify');
+    if (Array.isArray(value)) return value.map((item) => exact(item, depth + 1));
+    const row = asObject(value);
+    if (!row) return value;
+    return Object.fromEntries(
+      Object.keys(row)
+        .sort()
+        .map((key) => [key, exact(row[key], depth + 1)]),
+    );
+  };
+  assertPreservableAppWire(actual);
+  const retained = (wire: JsonObject) =>
+    exact(Object.fromEntries(Object.entries(wire).filter(([key]) => !serviceMetadata.has(key))));
+  return factualHash(retained(before)) === factualHash(retained(actual));
+}
+
 function sceneFingerprints(scenes: readonly AppManualSceneReview[]) {
   return scenes.map(({ id, name, definitionFingerprint }) => ({ id, name, definitionFingerprint }));
 }
@@ -378,9 +505,20 @@ export function appPlanPreview(plan: ScenePlan) {
     body: _body,
     cardEvidence: _evidence,
     unboundedLoopConfirmed: _confirmed,
+    edit,
     ...preview
   } = plan;
-  return { ...preview, source: 'app' as const, status: 'preview' as const };
+  return {
+    ...preview,
+    ...(edit && {
+      operation: 'edit' as const,
+      sceneId: edit.sceneId,
+      before: edit.before,
+      replacesDefinition: true,
+    }),
+    source: 'app' as const,
+    status: 'preview' as const,
+  };
 }
 
 function matchingDefinition(expected: unknown, actual: unknown): boolean {
@@ -446,15 +584,34 @@ function matchingActionGroup(expected: unknown, actual: unknown): boolean {
   );
 }
 
+async function submitAppEdit(
+  client: AppAutomationClient,
+  body: JsonObject,
+  expectedId: string | undefined,
+  failureDetails: JsonObject,
+) {
+  let raw: unknown;
+  try {
+    raw = await client.transport.request(`${APP_SCENE_SERVICE}Edit`, body, { mutation: true });
+  } catch (error) {
+    if (!(error instanceof NotConfirmedError)) throw error;
+    return { submitted: false, sceneId: expectedId };
+  }
+  const ack = AppSceneAck.safeParse(raw);
+  if (expectedId && ack.success && ack.data.scene_id !== expectedId)
+    throw new NotConfirmedError('App edit returned a different automation ID', failureDetails);
+  return { submitted: true, sceneId: ack.success ? ack.data.scene_id : expectedId };
+}
+
 export async function applyAppScene(
   client: AppAutomationClient,
   plan: ScenePlan,
   reviewedPlanId: string,
   prewrite: Prewrite,
 ) {
-  if (reviewedPlanId !== plan.planId) invalid('App creation plan changed; review another dry run');
+  if (reviewedPlanId !== plan.planId) invalid('App scene plan changed; review another dry run');
   const currentScenes = await client.list(plan.homeId);
-  if (currentScenes.some((scene) => scene.name === plan.name))
+  if (currentScenes.some((scene) => scene.name === plan.name && scene.id !== plan.edit?.sceneId))
     invalid('A scene already has this name in the selected home; inspect it before repeating');
   const currentById = new Map(currentScenes.map((scene) => [scene.id, scene]));
   const automationToggles = plan.automationToggles?.map(({ impact: _impact, ...review }) => {
@@ -481,6 +638,11 @@ export async function applyAppScene(
   if (plan.categoryActions?.length) {
     client.devices.clearCache();
     const home = await client.home(plan.homeId);
+    if (
+      plan.categoryActions.some(({ scope }) => scope.kind === 'room') &&
+      !(await client.devices.roomAssignmentsComplete())
+    )
+      invalid('Room assignments are incomplete; cannot review the App category scope');
     const devices = await client.devices.listDevices(plan.homeId);
     categoryActions = plan.categoryActions.map(({ commandType, scope, branch, order }) =>
       reviewAppCategory(
@@ -497,33 +659,56 @@ export async function applyAppScene(
       invalid('App category device scope changed; review another dry run');
   }
   const expectedDefinition = projectSceneDefinition(plan.body);
-  const target = { homeId: plan.homeId, name: plan.name, kind: plan.kind };
+  const expectedWeather = client.weatherFingerprint(plan.body.scene_trigger);
+  let body = plan.body;
+  let previousWire: JsonObject | undefined;
+  let editCreateTime: string | null | undefined;
+  let before: { absent: true } | AppSceneView = { absent: true };
+  if (plan.edit) {
+    const current = await requireAppAutomation(client, plan.homeId, plan.edit.sceneId);
+    if (current.revision !== plan.edit.revision)
+      invalid('App automation changed; review another dry run');
+    const home = await client.home(plan.homeId);
+    body = updatedAppAutomationBody(current.wire, home, plan.edit.sceneId, current.enabled, {
+      name: plan.name,
+      scene_trigger: plan.body.scene_trigger,
+      scene_condition: plan.body.scene_condition,
+      scene_action: plan.body.scene_action,
+      scene_else_action: plan.body.scene_else_action,
+      timewindow: plan.body.timewindow,
+    });
+    before = current.scene;
+    previousWire = current.wire;
+    editCreateTime = current.createTime;
+  }
+  const target = {
+    homeId: plan.homeId,
+    name: plan.name,
+    kind: plan.kind,
+    ...(plan.edit && { sceneId: plan.edit.sceneId }),
+  };
   const snapshot = await prewrite({
-    operation: 'app.scene.create',
+    operation: plan.edit ? 'app.automation.edit' : 'app.scene.create',
     target,
     request: {
       ...appPlanPreview(plan),
-      enabled: false,
+      enabled: plan.enabled,
       ...(automationToggles && { automationToggles }),
       ...(plan.cardEvidence && { cardEvidence: plan.cardEvidence }),
       ...(categoryActions && { categoryActions }),
       ...(plan.unboundedLoopConfirmed && { unboundedLoopConfirmed: true }),
     },
-    before: { absent: true },
+    before,
   });
-  let sceneId: string | undefined;
-  let submitted = false;
-  try {
-    const raw = await client.transport.request(`${APP_SCENE_SERVICE}Edit`, plan.body, {
-      mutation: true,
-    });
-    submitted = true;
-    const parsed = AppSceneAck.safeParse(raw);
-    if (parsed.success) sceneId = parsed.data.scene_id;
-  } catch (error) {
-    if (!(error instanceof NotConfirmedError)) throw error;
-  }
+  const response = await submitAppEdit(client, body, plan.edit?.sceneId, {
+    ...domain,
+    ...target,
+    snapshot,
+  });
+  let { sceneId } = response;
+  const { submitted } = response;
   let actual: AppSceneView | undefined;
+  let actualWeather: string | undefined;
   try {
     if (!sceneId) {
       const matches = (await client.list(plan.homeId)).filter(
@@ -531,13 +716,41 @@ export async function applyAppScene(
       );
       if (matches.length === 1) sceneId = matches[0]?.id;
     }
-    if (sceneId) actual = await client.view(plan.homeId, sceneId, plan.kind);
+    if (sceneId) {
+      if (plan.edit) {
+        const readback = await client.automationForMutation(plan.homeId, sceneId);
+        if (
+          readback &&
+          previousWire &&
+          readback.createTime === editCreateTime &&
+          sameRetainedMetadata(previousWire, readback.wire)
+        ) {
+          actual = readback.scene;
+          if (expectedWeather)
+            actualWeather = client.weatherFingerprint(readback.wire.scene_trigger);
+        }
+      } else {
+        const readback = await client.readback(
+          plan.homeId,
+          sceneId,
+          plan.kind,
+          Boolean(expectedWeather),
+        );
+        actual = readback.scene;
+        actualWeather = readback.weatherFingerprint;
+      }
+    }
   } catch {
     // A lost readback never authorizes a second submission.
   }
-  if (!actual || actual.name !== plan.name || actual.enabled !== false) {
+  if (
+    !actual ||
+    actual.name !== plan.name ||
+    actual.enabled !== plan.enabled ||
+    expectedWeather !== actualWeather
+  ) {
     throw new NotConfirmedError(
-      'App creation or disabled state could not be confirmed; inspect the selected home before retrying',
+      'App definition or enable state could not be confirmed; inspect the selected home before retrying',
       {
         ...domain,
         ...target,
@@ -547,27 +760,184 @@ export async function applyAppScene(
       },
     );
   }
+  const actualDefinition = actual.definition;
+  const definitionConfirmed = Object.entries(expectedDefinition).every(([key, expected]) => {
+    if (key === 'scene_trigger')
+      return matchingDefinition(
+        normalizeAppTriggerGroup(expected),
+        normalizeAppTriggerGroup(actualDefinition[key]),
+      );
+    const matches =
+      key === 'scene_action' || key === 'scene_else_action'
+        ? matchingActionGroup
+        : matchingDefinition;
+    return matches(expected, actualDefinition[key]);
+  });
+  if (plan.edit && !definitionConfirmed)
+    throw new NotConfirmedError(
+      'App edit definition could not be confirmed; inspect the exact ID before retrying',
+      {
+        ...domain,
+        ...target,
+        sceneId,
+        snapshot,
+        submitted,
+      },
+    );
   return {
     ...target,
     sceneId: actual.id,
-    enabled: false,
+    enabled: plan.enabled,
     snapshot,
     submitted,
-    definitionConfirmed: Object.entries(expectedDefinition).every(([key, expected]) => {
-      if (key === 'scene_trigger')
-        return matchingDefinition(
-          normalizeAppTriggerGroup(expected),
-          normalizeAppTriggerGroup(actual.definition[key]),
-        );
-      const matches =
-        key === 'scene_action' || key === 'scene_else_action'
-          ? matchingActionGroup
-          : matchingDefinition;
-      return matches(expected, actual.definition[key]);
-    }),
+    definitionConfirmed,
     status: 'readback' as const,
     runtimeVerified: false,
   };
+}
+
+type IdentityChange = { operation: 'rename'; name: string } | { operation: 'delete' };
+
+export async function prepareAppAutomationIdentity(
+  client: AppAutomationClient,
+  homeId: string,
+  id: string,
+  change: IdentityChange,
+) {
+  const current = await requireAppAutomation(client, homeId, id, change.operation === 'delete');
+  if (change.operation === 'rename' && change.name !== current.scene.name)
+    assertPreservableAppWire(current.wire);
+  if (
+    change.operation === 'rename' &&
+    (!change.name ||
+      change.name.length > 100 ||
+      change.name.trim() !== change.name ||
+      /\p{Cc}/u.test(change.name))
+  )
+    invalid(
+      'App automation name must be 1–100 characters without surrounding whitespace or control characters',
+    );
+  if (
+    change.operation === 'rename' &&
+    change.name !== current.scene.name &&
+    (await client.list(homeId)).some((entry) => entry.id !== id && entry.name === change.name)
+  )
+    invalid('A scene already has this name in the selected home');
+  const { revision, referencedBy, scene } = current;
+  return {
+    change,
+    homeId,
+    sceneId: id,
+    revision,
+    before: scene,
+    referencedBy,
+    planId: factualHash([homeId, id, revision, change]),
+  };
+}
+
+type AppAutomationIdentityPlan = Awaited<ReturnType<typeof prepareAppAutomationIdentity>>;
+
+export function appAutomationIdentityPreview(plan: AppAutomationIdentityPlan) {
+  return {
+    ...plan.change,
+    homeId: plan.homeId,
+    sceneId: plan.sceneId,
+    planId: plan.planId,
+    before: plan.before,
+    referencedBy: plan.referencedBy,
+    status: 'preview' as const,
+  };
+}
+
+export async function applyAppAutomationIdentity(
+  client: AppAutomationClient,
+  plan: AppAutomationIdentityPlan,
+  reviewedPlanId: string,
+  prewrite: Prewrite,
+) {
+  if (plan.planId !== reviewedPlanId)
+    invalid('App automation plan changed; review another dry run');
+  const { homeId, sceneId, change } = plan;
+  const deleted = change.operation === 'delete';
+  const current = await requireAppAutomation(client, homeId, sceneId, deleted);
+  if (current.revision !== plan.revision) invalid('App automation changed; review another dry run');
+  const target = { homeId, sceneId, name: current.scene.name };
+  if (change.operation === 'rename' && current.scene.name === change.name)
+    return {
+      ...target,
+      enabled: current.enabled,
+      changed: false,
+      snapshot: null,
+      status: 'readback' as const,
+    };
+  const home = await client.home(homeId);
+  if (
+    change.operation === 'rename' &&
+    (await client.list(homeId)).some((scene) => scene.id !== sceneId && scene.name === change.name)
+  )
+    invalid('A scene already has this name in the selected home');
+  const renameBody =
+    change.operation === 'rename'
+      ? updatedAppAutomationBody(current.wire, home, sceneId, current.enabled, {
+          name: change.name,
+        })
+      : undefined;
+  const snapshot = await prewrite({
+    operation: `app.automation.${change.operation}`,
+    target,
+    request: appAutomationIdentityPreview(plan),
+    before: current.scene,
+  });
+  if (change.operation === 'delete') {
+    try {
+      const raw = await client.transport.request(
+        `${APP_SCENE_SERVICE}Delete`,
+        { app_version: 14, scene_id: sceneId, home_id: homeId, owner_uid: home.uid },
+        { mutation: true },
+      );
+      const ack = AppSceneDeleteAck.safeParse(raw);
+      if (ack.success && ack.data === false)
+        throw new GatewayError('Mi Home rejected App automation deletion', domain);
+    } catch (error) {
+      if (!(error instanceof NotConfirmedError)) throw error;
+    }
+  } else {
+    if (!renameBody) invalid('App rename definition is unavailable');
+    await submitAppEdit(client, renameBody, sceneId, { ...domain, ...target, snapshot });
+  }
+  try {
+    const actual = await client.automationForMutation(homeId, sceneId);
+    if (change.operation === 'delete' && !actual)
+      return { ...target, deleted: true, snapshot, status: 'readback' as const };
+    if (
+      change.operation === 'rename' &&
+      actual?.scene.name === change.name &&
+      actual.enabled === current.enabled &&
+      actual.createTime === current.createTime &&
+      actual.privateDefinition === current.privateDefinition &&
+      sameRetainedMetadata(current.wire, actual.wire)
+    )
+      return {
+        ...target,
+        name: change.name,
+        enabled: actual.enabled,
+        changed: true,
+        definitionConfirmed: true,
+        snapshot,
+        status: 'readback' as const,
+      };
+  } catch {
+    // A readback problem cannot authorize a retry of the mutation.
+  }
+  throw new NotConfirmedError(
+    'App automation change could not be confirmed; inspect the exact ID before retrying',
+    {
+      ...domain,
+      ...target,
+      snapshot,
+      operation: change.operation,
+    },
+  );
 }
 
 export async function setAppAutomationEnabled(
@@ -578,9 +948,8 @@ export async function setAppAutomationEnabled(
   prewrite: Prewrite,
 ) {
   const home = await client.home(homeId);
-  const before = await client.view(homeId, sceneId, 'automation');
-  if (before.enabled === undefined)
-    throw new SchemaError('Cannot determine prior App automation state', domain);
+  const before = await client.automationStateForWrite(homeId, sceneId);
+  if (!before) throw new NotFoundError('App automation was not found in the selected home', domain);
   if (before.enabled === enabled)
     return {
       homeId,
@@ -616,7 +985,7 @@ export async function setAppAutomationEnabled(
   } catch (error) {
     if (!(error instanceof NotConfirmedError)) throw error;
   }
-  const actual = await client.view(homeId, sceneId, 'automation').catch(() => undefined);
+  const actual = await client.automationStateForWrite(homeId, sceneId).catch(() => undefined);
   if (actual?.enabled !== enabled)
     throw new NotConfirmedError('App automation state was not confirmed after submission', {
       ...domain,

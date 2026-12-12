@@ -30,6 +30,7 @@ RC4/signature 和 session cookies。HTTPS transport 负责顶层 HTTP/API code �
 | --- | --- | --- |
 | POST `/v2/homeroom/gethome_merged` | `fg, fetch_share, fetch_share_dev, fetch_cariot, limit, app_ver, plat_form` | `CloudHomesResult` / `homes` |
 | POST `/home/home_device_list` | `home_owner, home_id, limit:200, start_did` 与兼容设备 flags | `CloudDevicesResult` / `devices` |
+| POST `/v2/homeroom/get_dev_room_page` | 米家云端授权。首屏 `has_more` 时将字符串 `max_id` 作为 `start_id`，`limit: 150` | `CloudHomeRoomsPage` / `home-rooms-page` |
 | POST `/v2/home/device_list_page` | 兼容设备 flags，固定 unknown SSID/BSSID，不读取本机网络身份 | `CloudSharedDevicesResult` / `shared-devices` |
 | GET `https://miot-spec.org/miot-spec-v2/instance?type=<URN>` | 无账户凭证 | `CloudSpecResult` / `spec` |
 | POST `/miotspec/prop/get` | `params:[{did,siid,piid},...], datasource:1/2/3` | `CloudPropertiesResult` / `property-get`, `property-error`, `property-batch`; `cloud-live/property-{auto,device}-redacted-live.json` |
@@ -103,7 +104,9 @@ RC4/signature 和 session cookies。HTTPS transport 负责顶层 HTTP/API code �
 响应；HTTP/API 外层由 transport 校验后剥离，fixture 明确只代表其真实 `result` 容器。
 本次补采以网络白名单禁止登录/刷新，未进行物理写入。
 
-对应 schema 依次为 `CloudHomesResult`、`CloudDevicesResult`、`CloudPropertiesResult`、
+设备组只公开 `extra.member_list.member_ship` 的成员 DID 键，投影为 `groupMembers`。成员值和其余 `extra` 不进入设备输出。仅合并同一账号返回的精确家庭与房间，游标重复、缺失、超限或续页不可用时 `cloud home list` 返回 `roomAssignmentsComplete: false`，已知房间仍可读。限定房间的 App 品类计划需要完整归属。接口细节见 [实机探查](../superpowers/probes/2026-12-13-mihomehub-comparison-discovery.md)。
+
+对应 schema 包括 `CloudHomesResult`、`CloudDevicesResult`、`CloudPropertiesResult`、
 `CloudScenesResult`、`CloudConsumablesResult`；另有已取得的公共 MIoT 真实 spec 节选，
 由 `CloudSpecResult` 校验。契约测试为 `packages/core/tests/contract/cloud-live.test.ts`。
 具体来源、保留字段、裁剪和脱敏方式见该目录 README；UID/DID/家庭与房间名、场景 ID、

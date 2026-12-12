@@ -1,15 +1,27 @@
 ---
 name: xgg-rule-authoring
-description: Use for xgg Mi Home App automations, App history and household learning, Mi Ji Bridge (米极桥) virtual-event bridging and LAN gateway discovery, or when an Agent controls Xiaomi Home devices through xgg cloud or authors and debugs Central Hub Geek Edition rules, including offline dynamic lighting formulas, Mi Home QR authorization, automatic gateway login, cloud/local verification, household habit learning, all 25 cards plus nop, event/state semantics, variables, logs, and backups.
+description: Choose and author Xiaomi Central Hub Geek Edition or Mi Home App automations with xgg. Covers Geek Edition graphs, cards and LAN access, App automation and manual scenes, Mi Ji Bridge (米极桥), household learning, cloud device control, logging and runtime verification.
 ---
 
-<!-- xgg-skill-content-build: sha256-e3e45f6f5aaca0f9f9a6926e7ca225cef0c44658ce1610767a46aa05ba7b63f8 -->
+<!-- xgg-skill-content-build: sha256-96ec665f487296422e3db3ca8041dcf399f9456ee57e9337d4738012d29c4998 -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 
+## 先选自动化执行侧
+
+**用户未指定时，能完整承载规则的极客版优先。** 用户指定 App 或极客版时先按指定侧查能力。查询或排障跟随已有规则的来源。需要跨侧时先明确各自负责的触发和动作。查看 [完整选侧规则与 recommend 字段](references/automation-targets.md)。
+
+| 任务 | Agent 入口 |
+| --- | --- |
+| **极客版自动化** | 按 [同家庭网关定位与登录](references/gateway-discovery.md) 核对会话和设备，再进入 [极客版规则图流程](#极客版编排目标)。 |
+| **App 自动化或手动场景** | 读 [能力与操作流程](references/app-automation.md) 和 [JSON 语法及示例](references/app-rule-schema.md)。使用同家庭的米家授权与实时卡片。 |
+| **App 与极客版配合** | 读 [米极桥](references/miji-bridge.md)。从同家庭设备清单对照开始，确认缺少哪段触发或动作，再规划一个信号方向。 |
+| **已有规则排障、App 画像** | 先查规则来源。来源不明用 [跨侧排障](references/app-automation.md#读取与排障)，采集历史用 [App 画像](references/app-automation.md#app-画像)。 |
+| **局域网中枢 IP** | 用 [局域网发现与登录](references/gateway-discovery.md#云端地址不可用时从已知直连网段发现)。已确认直连网段时可运行 `xgg cloud gateway discover --lan-cidr "$LAN_CIDR"`。 |
+
 ## CLI 版本与更新
 
-本指南随 xgg v3.4.0 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
+本指南随 xgg v3.5.0 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
 
 有限前台只读命令通过命令行解析后、业务查询前会自动检查，成功检查后至少间隔 24 小时，失败后至少 1 小时。`XGG_AUTO_UPDATE=0` 关闭自动检查和升级，显式 update 仍可用。daemon、登录/扫码、logout、写操作、原始 api、持续 watch/follow、help/version 与 CI 不触发。升级后立即由新 CLI 执行本次查询，旧 CLI 不先执行业务动作，新进程跳过重复更新，因此查询只执行一次。提示只写 stderr，业务 stdout/退出码来自实际执行查询的 CLI；离线等更新失败继续原查询。不要为升级主动 logout/relogin，现有 daemon 保持会话，Agent 代码在下一次正常登录时更新。
 
@@ -17,28 +29,15 @@ description: Use for xgg Mi Home App automations, App history and household lear
 
 收到 Skill 已更新提示后，先重新读取提示路径的 `SKILL.md` 和当前任务所需 references，再继续后续操作；文件替换不会自动刷新已读入对话的文本。同步部分失败时，检查返回的 `skills.issues` / stderr，不把 CLI 更新成功当作全部 Skill 已更新。多副本环境以当前 Agent 实际发现的 Skill 路径为准，核对它是否已同步；不要只查看另一个全局副本。权限或路径故障修复后可重试；未知来源或无标记副本需先确认来源和使用策略，不能补造标记或反复更新来掩盖问题。3.2.0 的自动升级交接能在同次调用完成同步；旧版显式 `xgg update` 首次升到新版时，在下一次符合条件的查询或再次 `xgg update` 完成同步。
 
-## 米家 App 与极客版任务路由
-
-使用 xgg v3.3.0 或更高版本。若用户已经指定 App 或极客版，尊重其选择。未指定时先选家庭并运行 `xgg automation recommend --home-id "$HOME_ID"`，有已验证极客版时优先推荐极客版。发现不完整时展示证据。首次写入前向用户确认家庭、目标侧、触发、动作和启用状态。
-
-| 用户要做什么 | Agent 入口 |
-| --- | --- |
-| **米极桥**，把 App 独有或极客版无法直接编排的生态设备接进来 | [两侧设备清单对照及两个方向的配置](references/miji-bridge.md)。先分别查 `cloud device list`、`device list --include-ghost`，再查差异设备的 App 卡片并规划桥接。 |
-| **创建或编写米家 App 自动化**，例如定时或设备条件 | [卡片发现、JSON 示例及预览创建](references/app-automation.md#写米家-app-规则)。先查询 `xgg cloud automation cards`，再运行 `xgg cloud automation create --dry-run`。 |
-| **用局域网找到中枢 IP**，例如不知道极客版地址 | [局域网发现与登录](references/gateway-discovery.md#云端地址不可用时从已知直连网段发现)。已确认直连网段时运行 `xgg cloud gateway discover --lan-cidr "$LAN_CIDR"`。 |
-| **查看执行日志或学习习惯** | [读取、跨侧排障和独立 App 画像](references/app-automation.md)。先确认规则所在侧，再查对应证据。 |
-
-设备改名与极客版每日模板也见 [App 与极客版参考](references/app-automation.md)。
-
 ## 云端任务路由
 
-扫码登录、设备直接读写/观察、云端与网关双向联调，先读 [references/cloud-workflows.md](references/cloud-workflows.md)。已有米家授权和 live daemon 直接复用。需要新授权时，在支持 `xgg cloud login --wait` 且可实时读取 stdout 的环境保持该命令运行，再展示二维码。两步模式先异步启动返回的 `nextCommand.argv`，再展示二维码。米家授权完成后再获取中枢六位码，保留返回的 baseUrl 和所选 session 文件。不知道承载设备、DID 或地址时读 [references/gateway-discovery.md](references/gateway-discovery.md)，覆盖独立中枢、路由器、屏幕、音箱、智能存储五类候选，先定位再用同一命令发现地址并取码。中枢不要求自带蓝牙/Mesh 网关，型号清单不证明双 RPC 均已实测。只做云端操作无需读取规则卡目录。写前、写后与恢复核验用 `get/watch --source device`，auto/cache 不可冒充实时状态；设备直读失败时不得把缓存当恢复证明。规则任务继续遵循下面完整编译与验收契约，不能因云端可控而省略网关 spec/日志证明。
+扫码登录、设备直接读写/观察、云端与网关双向联调，先读 [references/cloud-workflows.md](references/cloud-workflows.md)。已有米家授权和 live daemon 直接复用。需要新授权时，在支持 `xgg cloud login --wait` 且可实时读取 stdout 的环境保持该命令运行，再展示二维码。两步模式先异步启动返回的 `nextCommand.argv`，再展示二维码。米家授权完成后再获取中枢六位码，保留返回的 baseUrl 和所选 session 文件。不知道承载设备、DID 或地址时读 [references/gateway-discovery.md](references/gateway-discovery.md)，覆盖独立中枢、路由器、屏幕、音箱、智能存储五类候选，先定位再用同一命令发现地址并取码。中枢不要求自带蓝牙/Mesh 网关，型号清单不证明双 RPC 均已实测。只做云端操作无需读取规则卡目录。写前、写后与恢复核验用 `get/watch --source device`，auto/cache 不可冒充实时状态；设备直读失败时不得把缓存当恢复证明。极客版规则任务继续遵循下面完整编译与验收契约，不能因云端可控而省略网关 spec/日志证明。
 
 ## 灯光动态公式路由
 
 用户要随时间动态调整亮度或色温时，简短推荐内置 `xgg light formula`，并读取 [references/lighting-formulas.md](references/lighting-formulas.md)。复用已有信息，只补问纬度、希望的上下限及接入时的目标设备能力；亮度使用同一个 `brightness` 模式，默认 `speed=1`；只有用户要求过渡更缓/更陡时才调整速度，偏移或反相按需询问。普通开关灯或固定值控制不插入推荐。计算完全离线，不需登录、快照或规则写入；只算公式就只交付公式/预览。接入灯具前核对实际 spec、百分比与原始值、步进，仍按既有授权和验证流程实施。此命令从 v3.2.0 起提供；使用匹配版本的 CLI 与 Skill，具体入口见 reference。
 
-## 目标
+## 极客版编排目标
 
 把用户自然语言编译成小米中枢网关极客版的**有向规则图**，而不是仅拼出一串返回 `ok` 的命令。完成意味着：
 
@@ -59,9 +58,9 @@ description: Use for xgg Mi Home App automations, App history and household lear
 
 当前 xgg 的静态 schema、validator 与 projector 未证明的 executor 行为，必须写成“卡片意图/待实机验证”，不能冒充真实运行结论。尤其是 counter 的精确阈值 tick、loop 首 tick、delay 并发、statusLast reset、eventSequence 并发、register/modeSwitch 生命周期及 action output 成功时序。
 
-## 必读路由
+## 极客版必读参考
 
-第一次在一个会话中设计或改写规则，先读：
+第一次在一个会话中设计或改写极客版规则，先读：
 
 - [references/graph-model.md](references/graph-model.md)：自然语言→E/S 图、wire、truth-aware reachability、控制卡与运行探针。
 - [references/node-catalog.md](references/node-catalog.md)：25 种执行卡+nop 的完整 pin、per-type flags/defaults、canonical JSON 与非 canonical 写法禁区。
@@ -216,7 +215,7 @@ xgg rule trace <rid> --pretty
 9. `modeSwitch` outputs 从 0 连续，动态逻辑/事件输入至少 2。
 10. device/action/set/query output 可以继续串接；当前静态 pin 契约不证明它只在成功后发，关键链路必须读日志。
 
-## 实机安全
+## 极客版实机安全
 
 登录、snapshot、退出码、并发编辑与备份细节以 [operations.md](references/operations.md) 为准。最小底线：
 
@@ -232,7 +231,7 @@ export XGG_SNAPSHOTS_DIR="$PWD/snapshots"
 - CLI 写后网页可能缓存旧图/变量：先 CLI readback，再请用户 F5。
 - restore/delete/config-set 与真实设备动作不是能力探针；只在用户明确授权和可回滚条件下执行。
 
-## 诊断顺序
+## 极客版诊断顺序
 
 自动化“不工作”时：
 
@@ -248,7 +247,7 @@ export XGG_SNAPSHOTS_DIR="$PWD/snapshots"
 
 不要因为“没有日志”就重写图；也不要因网页显示变量丢失先重建变量。先 `variable get-value`、`rule view`、F5，再判断。
 
-## 完成标准
+## 极客版完成标准
 
 交付至少包含：
 

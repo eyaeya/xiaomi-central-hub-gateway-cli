@@ -2,11 +2,11 @@
 
 米家云端设备控制与小米中枢网关极客版命令行工具。安装后提供 `xgg`：直接读写米家设备，自主取码登录中枢，读取设备/规则/变量，编辑自动化规则图、管理变量与备份、学习家庭习惯，并读取规则运行日志与 trace。
 
-## v3.4.0：扩展米家 App 自动化
+## v3.5.0 管理米家 App 自动化及排查设备关联
 
-读取循环、品类动作、通知和语音或天气触发器。创建支持属性状态维持、开启或关闭另一条自动化、厂商固定值卡、品类快捷开关、循环、通知和日历筛选。命令 `xgg cloud automation cards --all` 可浏览同一家庭的卡片，按需回退逐台查询。
+在同一家庭按精确规则 ID 预览、确认并编辑、改名或删除 App 自动化。跨侧诊断按设备区分触发、条件、查询和动作，能显示经由手动场景或 App 设备组的关联。房间归属支持米家续页。
 
-Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.4.0/skills/xgg-rule-authoring/references/app-automation.md) 开始，核对影响范围、预览并确认后再保存为停用。执行位置表示存储元数据。天气触发的实际时刻需结合运行证据。
+Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.5.0/skills/xgg-rule-authoring/references/app-automation.md) 查看流程与 JSON。未指定侧且极客版可以实现完整需求时，优先使用极客版。完整 Skill 已随 npm 包分发。
 
 ## v3.3.2：用米极桥把 App 生态设备接入极客版
 
@@ -91,7 +91,7 @@ xgg cloud device watch --did <DID> --property light.on --source device
 
 > **给正在执行本 README 的 Agent：** 不要只安装 npm 包。完整安装同时包含提供 `xgg` 命令的 CLI，以及让 Agent 知道如何安全调用它的 `xgg-rule-authoring` Skill；两者验证通过后才能报告安装成功。人类与 Agent 使用相同流程。
 
-要求 Node.js 20.11 或更高版本，以及可访问的 npm registry；下面的 Skill 安装命令还需要 GitHub 网络，无法访问时可从 npm 包中复制完整 Skill。先声明验收对象：Agent 必须把 `AGENT_NAME` 替换成 `skills list --json` 使用的自身规范化名称（例如 `Codex`、`Claude Code`）；人类已确定后续 Agent 时也填写其具体名称，尚未确定时才使用 `*`。`*` 只证明 Skill 已注册给当前 `skills` CLI 识别到的至少一个 Agent；实际 Agent 接手前仍须按其具体名称重跑验证。随后执行无交互全局安装：
+要求 Node.js 20.11 或更高版本，以及可访问的 npm registry；使用 `npx` 从已安装的 npm 包注册 Skill。先声明验收对象：Agent 必须把 `AGENT_NAME` 替换成 `skills list --json` 使用的自身规范化名称（例如 `Codex`、`Claude Code`）；人类已确定后续 Agent 时也填写其具体名称，尚未确定时才使用 `*`。`*` 只证明 Skill 已注册给当前 `skills` CLI 识别到的至少一个 Agent；实际 Agent 接手前仍须按其具体名称重跑验证。随后执行无交互全局安装：
 
 ```bash
 set -euo pipefail
@@ -106,8 +106,8 @@ npm install -g @eyaeya/xgg-cli@latest
 XGG_VERSION="$(xgg --version)"
 printf 'xgg=%s\n' "$XGG_VERSION"
 npx --yes skills add \
-  "eyaeya/xiaomi-central-hub-gateway-cli@v${XGG_VERSION}" \
-  --global --all
+  "$(npm root -g)/@eyaeya/xgg-cli" \
+  --skill xgg-rule-authoring --global --all --yes
 
 xgg --help >/dev/null
 npx --yes skills list --global --json | node -e '
@@ -135,7 +135,7 @@ process.stdin.on("end", () => {
 '
 ```
 
-`@eyaeya/xgg-cli` 会自动安装匹配版本的 `@eyaeya/xgg-core`，不需要单独安装 Core。npm 包也携带完整 Skill，但 `npm install` 只会把它放进包目录，不会注册到 Agent 的 Skill 调用目录；上面的 `skills add` 会按 CLI 版本锁定同名 Git tag，并安装给所有受支持的 Agent。
+`@eyaeya/xgg-cli` 会自动安装匹配版本的 `@eyaeya/xgg-core`，不需要单独安装 Core。npm 包也携带完整 Skill，但 `npm install` 只会把它放进包目录，不会注册到 Agent 的 Skill 调用目录；上面的 `skills add` 会从已安装的 npm 包读取并注册给受支持的 Agent。
 
 最后的验证会在 Skill 缺失、目标仍是占位符、没有关联任何 Agent，或指定 Agent 不在 `agents` 中时非零退出；只有通过时才输出 `{"ok":true,"verifiedFor":...}`。缺失时不能继续假设 Skill 已加载。如果只安装给特定 Agent，可把 `--all` 换成 `--skill xgg-rule-authoring --agent <agent-id> --yes`。
 
@@ -186,6 +186,18 @@ xgg learn capture --study-dir .xgg-private/habit-learning/home --follow
 
 ## AI Agent
 
+只访问 npm 时，全局包内的 Skill 位于：
+
+```sh
+XGG_SKILL_DIR="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
+test -r "$XGG_SKILL_DIR/SKILL.md"
+```
+
+如果 Agent 当前可以读取本机文件，直接让它从这个 `SKILL.md` 开始，继续读取同目录下的相对引用。本次会话即可按 Skill 工作。需要跨会话自动发现时，按 Agent 的本地 Skill 安装方式注册整个 `xgg-rule-authoring` 目录，并核对当前 Agent 实际发现的路径。项目内安装用该项目的 `npm root`。
+
+米家 App 自动化读包内的 `references/app-automation.md` 和 `references/app-rule-schema.md`。极客版规则读图模型和节点目录。两侧先核对用户选定的家庭与目标。
+
+
 Agent 使用时建议设置快照目录：
 
 ```bash
@@ -199,7 +211,7 @@ export XGG_SNAPSHOTS_DIR="$PWD/snapshots"
 $(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring/SKILL.md
 ```
 
-同一份文档也可在 GitHub 仓库中的 `skills/xgg-rule-authoring/SKILL.md` 查看。Skill 是一个完整目录，不是单文件提示词。中枢识别、未知地址与回退先读 `references/gateway-discovery.md`；云端登录、直控、恢复及双向联调再读 `references/cloud-workflows.md`。陌生 Agent 首次编写规则必须从入口继续读取 `references/graph-model.md` 与 `references/node-catalog.md`；涉及设备、复杂时序或真实网关操作时，再读取 `device-semantics.md`、`recipes.md`、`operations.md`。尚未发布到 npm 的源码变更要用当前 checkout 的 `node packages/cli/dist/cli.js`，并通过 `npx --yes skills add . --global --all` 安装同一 checkout 的完整 Skill；重装全局包不会获得未发布变更。
+同一份文档也可在 GitHub 仓库中的 `skills/xgg-rule-authoring/SKILL.md` 查看。Skill 是一个完整目录，不是单文件提示词。中枢识别、未知地址与回退先读 `references/gateway-discovery.md`；云端登录、直控、恢复及双向联调再读 `references/cloud-workflows.md`。陌生 Agent 首次编写极客版规则必须从入口继续读取 `references/graph-model.md` 与 `references/node-catalog.md`；涉及设备、复杂时序或真实网关操作时，再读取 `device-semantics.md`、`recipes.md`、`operations.md`。尚未发布到 npm 的源码变更要用当前 checkout 的 `node packages/cli/dist/cli.js`，并通过 `npx --yes skills add . --global --all` 安装同一 checkout 的完整 Skill；重装全局包不会获得未发布变更。
 
 ## 常用流程
 

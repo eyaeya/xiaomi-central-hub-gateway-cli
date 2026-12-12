@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
 /** Cloud protocol adapted from Do1e/mijia-api 5.0.0; see THIRD_PARTY_NOTICES.md. */
 import { z } from 'zod';
 import {
@@ -19,7 +18,12 @@ import {
   safeCloudFetch,
   safeCloudText,
 } from './auth.js';
-import { cloudNonce, decodeCloudResponse, encodeCloudRequest } from './crypto.js';
+import {
+  APP_SCENE_INTEGER_IDS,
+  cloudNonce,
+  decodeCloudResponse,
+  encodeCloudRequest,
+} from './crypto.js';
 
 export type { CloudRuntimeOptions } from './auth.js';
 export interface CloudTransport {
@@ -37,6 +41,7 @@ const envelopeSchema = z
 // Xiaomi cloud clients also observe envelope code 3 for Unauthorized.
 // MIoT negative codes are device/service errors, not cloud authentication.
 const sceneHistoryIds = new Set(['userSceneId', 'homeId']);
+const appSceneIdentityPaths = /\/AppSceneService\/(?:GetSceneList|GetSimpleSceneList|Edit)$/;
 const authCodes = new Set([3, 401, 403]);
 
 export function createCloudTransport(options: CloudRuntimeOptions = {}): CloudTransport {
@@ -121,7 +126,11 @@ export function createCloudTransport(options: CloudRuntimeOptions = {}): CloudTr
         text,
         auth.ssecurity,
         nonce,
-        path === '/scene/history' ? sceneHistoryIds : undefined,
+        path === '/scene/history'
+          ? sceneHistoryIds
+          : appSceneIdentityPaths.test(path)
+            ? APP_SCENE_INTEGER_IDS
+            : undefined,
       );
     } catch {
       if (mutation)

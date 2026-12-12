@@ -9,6 +9,21 @@
       "token": "SYNTHETIC_SECRET",
       "ssid": "SYNTHETIC_NETWORK",
       "longitude": "0"
+    },
+    {
+      "did": "group.demo",
+      "name": "Example lamp group",
+      "model": "example.group.v1",
+      "extra": {
+        "member_list": {
+          "member_ship": {
+            "device-demo": {
+              "token": "SYNTHETIC_SECRET"
+            }
+          }
+        },
+        "address": "SYNTHETIC_PRIVATE_LOCATION"
+      }
     }
   ],
   "has_more": false,
