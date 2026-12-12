@@ -4,7 +4,7 @@
 
 ## v3.4.0：扩展米家 App 自动化
 
-读取循环、品类动作、通知和语音或天气触发器。创建支持属性状态维持、开启或关闭另一条自动化、厂商固定值卡、品类快捷开关、循环、通知和日历筛选。命令 `xgg cloud automation cards --all` 可浏览同一家庭的卡片，按需回退逐台查询。
+读取循环、品类动作、通知和语音或天气触发器。创建支持属性状态维持、自动化启停动作、厂商固定值卡、品类快捷开关、循环、通知、日历筛选，以及语音和天气触发。命令 `xgg cloud automation cards --all` 可浏览同一家庭的卡片，按需回退逐台查询。
 
 Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.4.0/skills/xgg-rule-authoring/references/app-automation.md) 开始，核对影响范围、预览并确认后再保存为停用。执行位置表示存储元数据。天气触发的实际时刻需结合运行证据。
 
@@ -186,6 +186,18 @@ xgg learn capture --study-dir .xgg-private/habit-learning/home --follow
 
 ## AI Agent
 
+只访问 npm 时，全局包内的 Skill 位于：
+
+```sh
+XGG_SKILL_DIR="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
+test -r "$XGG_SKILL_DIR/SKILL.md"
+```
+
+如果 Agent 当前可以读取本机文件，直接让它从这个 `SKILL.md` 开始，继续读取同目录下的相对引用。本次会话即可按 Skill 工作。需要跨会话自动发现时，按 Agent 的本地 Skill 安装方式注册整个 `xgg-rule-authoring` 目录，并核对当前 Agent 实际发现的路径。项目内安装用该项目的 `npm root`。
+
+米家 App 自动化读包内的 `references/app-automation.md` 和 `references/app-rule-schema.md`。极客版规则读图模型和节点目录。两侧先核对用户选定的家庭与目标。
+
+
 Agent 使用时建议设置快照目录：
 
 ```bash
@@ -199,7 +211,7 @@ export XGG_SNAPSHOTS_DIR="$PWD/snapshots"
 $(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring/SKILL.md
 ```
 
-同一份文档也可在 GitHub 仓库中的 `skills/xgg-rule-authoring/SKILL.md` 查看。Skill 是一个完整目录，不是单文件提示词。中枢识别、未知地址与回退先读 `references/gateway-discovery.md`；云端登录、直控、恢复及双向联调再读 `references/cloud-workflows.md`。陌生 Agent 首次编写规则必须从入口继续读取 `references/graph-model.md` 与 `references/node-catalog.md`；涉及设备、复杂时序或真实网关操作时，再读取 `device-semantics.md`、`recipes.md`、`operations.md`。尚未发布到 npm 的源码变更要用当前 checkout 的 `node packages/cli/dist/cli.js`，并通过 `npx --yes skills add . --global --all` 安装同一 checkout 的完整 Skill；重装全局包不会获得未发布变更。
+同一份文档也可在 GitHub 仓库中的 `skills/xgg-rule-authoring/SKILL.md` 查看。Skill 是一个完整目录，不是单文件提示词。中枢识别、未知地址与回退先读 `references/gateway-discovery.md`；云端登录、直控、恢复及双向联调再读 `references/cloud-workflows.md`。陌生 Agent 首次编写极客版规则必须从入口继续读取 `references/graph-model.md` 与 `references/node-catalog.md`；涉及设备、复杂时序或真实网关操作时，再读取 `device-semantics.md`、`recipes.md`、`operations.md`。尚未发布到 npm 的源码变更要用当前 checkout 的 `node packages/cli/dist/cli.js`，并通过 `npx --yes skills add . --global --all` 安装同一 checkout 的完整 Skill；重装全局包不会获得未发布变更。
 
 ## 常用流程
 

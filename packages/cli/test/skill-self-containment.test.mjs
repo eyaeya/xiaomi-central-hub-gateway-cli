@@ -4,12 +4,14 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { AppSceneInput } from '@eyaeya/xgg-core';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const skillRoot = path.join(repositoryRoot, 'skills', 'xgg-rule-authoring');
 const canonicalSkillFiles = [
   'SKILL.md',
   'references/app-automation.md',
+  'references/app-rule-schema.md',
   'references/cloud-workflows.md',
   'references/device-semantics.md',
   'references/gateway-discovery.md',
@@ -86,6 +88,22 @@ test('caller-facing Skill and README files are self-contained', async () => {
     }
   }
   assert.deepEqual(violations, [], violations.join('\n'));
+});
+
+test('App Skill body examples conform to the packaged input schema', async () => {
+  const guide = await readFile(path.join(skillRoot, 'references', 'app-rule-schema.md'), 'utf8');
+  const examples = [...guide.matchAll(/```json\n([\s\S]*?)\n```/g)];
+  assert.ok(examples.length > 0, 'App Skill must include complete body examples');
+  for (const [, block] of examples) {
+    const body = JSON.parse(block, (key, value) => {
+      if (typeof value !== 'string' || !/^<[A-Z_]+>$/.test(value)) return value;
+      if (key === 'cardId') return 'a'.repeat(24);
+      if (key === 'roomId') return '1001';
+      return 'test-id';
+    });
+    const result = AppSceneInput.safeParse(body);
+    assert.ok(result.success, `${body.name}: ${result.error?.message ?? ''}`);
+  }
 });
 
 test('root and npm READMEs require one complete CLI plus Skill installation flow', async () => {

@@ -339,6 +339,18 @@ xgg rule view <rule-id> --pretty
 
 ## 安装（人类与 AI Agent）
 
+只访问 npm 时，全局包内的 Skill 位于：
+
+```sh
+XGG_SKILL_DIR="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
+test -r "$XGG_SKILL_DIR/SKILL.md"
+```
+
+如果 Agent 当前可以读取本机文件，直接让它从这个 `SKILL.md` 开始，继续读取同目录下的相对引用。本次会话即可按 Skill 工作。需要跨会话自动发现时，按 Agent 的本地 Skill 安装方式注册整个 `xgg-rule-authoring` 目录，并核对当前 Agent 实际发现的路径。项目内安装用该项目的 `npm root`。
+
+米家 App 自动化读包内的 `references/app-automation.md` 和 `references/app-rule-schema.md`。极客版规则读图模型和节点目录。两侧先核对用户选定的家庭与目标。
+
+
 > **给正在执行本 README 的 Agent：** 安装 xgg 必须同时完成 CLI 与 Skill。不要在 `npm install` 成功后停止，也不要在 Skill 尚未进入 Agent 的全局发现目录时宣称安装完成。无论命令由人类还是 Agent 执行，都使用下面同一套推荐流程。
 
 xgg 的完整安装包含两部分：

@@ -1,5 +1,7 @@
 # 米家 App 自动化
 
+CLI 的用户输入语法和完整示例见 [随包 App 规则输入参考](../../skills/xgg-rule-authoring/references/app-rule-schema.md)。
+
 HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选定的家庭内调用，读写动作使用各自的确认规则。响应 schema 见 `schemas/cloud-app.ts`，脱敏 synthetic 样本见 `fixtures/responses/cloud-app/`，由 `cloud-app.test.ts` 逐项注册。
 
 | POST 路径 | 请求要点 | 响应契约 |
