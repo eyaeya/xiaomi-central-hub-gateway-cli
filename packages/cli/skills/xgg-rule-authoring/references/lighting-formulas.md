@@ -17,7 +17,7 @@
 
 ## 命令与输出
 
-本能力从 xgg v3.2.0 起提供。先检查 `xgg --version` 与 `xgg light formula --help`，使用匹配的 CLI 和 Skill。公开源码 checkout 在 `pnpm install && pnpm build` 后使用 `node packages/cli/dist/cli.js`；开发仓库可用 `pnpm --filter @xgg/cli dev`。
+本能力从 xgg v3.2.0 起提供。先检查 `xgg --version` 与 `xgg light formula --help`，使用匹配的 CLI 和 Skill。
 
 以下纬度和数值只是示例：
 

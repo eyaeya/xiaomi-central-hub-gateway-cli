@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AppSceneInput } from '@eyaeya/xgg-core';
+import { buildProgram } from '../dist/program.js';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const skillRoot = path.join(repositoryRoot, 'skills', 'xgg-rule-authoring');
@@ -18,6 +19,7 @@ const canonicalSkillFiles = [
   'references/gateway-discovery.md',
   'references/graph-model.md',
   'references/habit-learning.md',
+  'references/installation.md',
   'references/lighting-formulas.md',
   'references/miji-bridge.md',
   'references/node-catalog.md',
@@ -127,9 +129,44 @@ test('Skill routes automation by target before teaching either authoring flow', 
     assert.ok(targets.includes(field), `the target guide must explain ${field}`);
 });
 
-test('root and npm READMEs require one complete CLI plus Skill installation flow', async () => {
+test('the homepage leads with a copyable request and delegates registration to the installed Skill', async () => {
+  const homepage = await readFile(path.join(repositoryRoot, 'README.md'), 'utf8');
+  const [intro, setup] = homepage.split('## 安装（人类与 AI Agent）');
+  assert.match(intro, /```text\n[^`]*@eyaeya\/xgg-cli[^`]*xgg-rule-authoring/);
+  assert.doesNotMatch(intro, /```(?:sh|bash)/);
+  assert.ok(setup.includes('npm install -g @eyaeya/xgg-cli@latest'));
+  assert.ok(setup.includes('skills/xgg-rule-authoring/references/installation.md'));
+});
+
+test('all public CLI commands are discoverable from the packaged Skill alone', async () => {
+  const root = path.join(repositoryRoot, 'packages', 'cli', 'skills', 'xgg-rule-authoring');
+  const entry = await readFile(path.join(root, 'SKILL.md'), 'utf8');
+  const guides = [entry];
+  for (const relative of canonicalSkillFiles) {
+    if (relative === 'SKILL.md') continue;
+    assert.ok(entry.includes(`](${relative}`), `missing task route to ${relative}`);
+    guides.push(await readFile(path.join(root, relative), 'utf8'));
+  }
+  const docs = guides.join('\n');
+  assert.doesNotMatch(docs, /\bREADME(?:\.md)?\b/i);
+  const missing = [];
+  function visit(command, prefix) {
+    for (const child of command.commands) {
+      if (child._hidden) continue;
+      const name = `${prefix} ${child.name()}`;
+      if (child.commands.length) visit(child, name);
+      else if (!new RegExp(`\\b${name}(?![\\w-])`).test(docs)) missing.push(name);
+    }
+  }
+  visit(buildProgram(), 'xgg');
+  assert.deepEqual(missing, []);
+});
+
+const installGuide = path.join(skillRoot, 'references', 'installation.md');
+
+test('Skill and npm README require one complete CLI plus Skill installation flow', async () => {
   const readmes = [
-    ['README.md', path.join(repositoryRoot, 'README.md')],
+    ['installation.md', installGuide],
     ['packages/cli/README.md', path.join(repositoryRoot, 'packages', 'cli', 'README.md')],
   ];
   const requiredFragments = [
@@ -148,7 +185,7 @@ test('root and npm READMEs require one complete CLI plus Skill installation flow
 
   for (const [displayPath, absolutePath] of readmes) {
     const content = await readFile(absolutePath, 'utf8');
-    const nextHeading = displayPath === 'README.md' ? '快速开始' : '快速使用';
+    const nextHeading = displayPath === 'installation.md' ? '快速开始' : '快速使用';
     const installSection = content.match(
       new RegExp(`^## 安装[^\\n]*\\n([\\s\\S]*?)(?=^## ${nextHeading}$)`, 'm'),
     )?.[1];
@@ -161,25 +198,25 @@ test('root and npm READMEs require one complete CLI plus Skill installation flow
     }
   }
 
-  const rootReadme = await readFile(path.join(repositoryRoot, 'README.md'), 'utf8');
-  assert.doesNotMatch(rootReadme, /^## (?:人类安装|AI Agent 安装)$/m);
+  const guide = await readFile(installGuide, 'utf8');
+  assert.doesNotMatch(guide, /^## (?:人类安装|AI Agent 安装)$/m);
   assert.equal(
-    rootReadme.split('const expectedAgent = process.env.XGG_AGENT_NAME').length - 1,
+    guide.split('const expectedAgent = process.env.XGG_AGENT_NAME').length - 1,
     2,
     'npm and source installation paths must both verify the intended Agent',
   );
   assert.equal(
-    rootReadme.split('export XGG_AGENT_NAME="AGENT_NAME"').length - 1,
+    guide.split('export XGG_AGENT_NAME="AGENT_NAME"').length - 1,
     2,
     'npm and source installation paths must both require an explicit verification target',
   );
-  assert.ok(rootReadme.includes('test -f "$CLI_SKILL/SKILL.md"'));
-  assert.ok(rootReadme.includes('Refusing to overlay existing Skill directory'));
-  assert.ok(rootReadme.includes('diff -qr "$CLI_SKILL" "$AGENT_SKILL_DIR"'));
+  assert.ok(guide.includes('test -f "$CLI_SKILL/SKILL.md"'));
+  assert.ok(guide.includes('Refusing to overlay existing Skill directory'));
+  assert.ok(guide.includes('diff -qr "$CLI_SKILL" "$AGENT_SKILL_DIR"'));
 });
 
-test('root and npm READMEs route Agents through one-graph household habit learning', async () => {
-  const rootReadme = await readFile(path.join(repositoryRoot, 'README.md'), 'utf8');
+test('Skill and npm README route Agents through one-graph household habit learning', async () => {
+  const entry = await readFile(path.join(skillRoot, 'SKILL.md'), 'utf8');
   const npmReadme = await readFile(
     path.join(repositoryRoot, 'packages', 'cli', 'README.md'),
     'utf8',
@@ -188,18 +225,14 @@ test('root and npm READMEs route Agents through one-graph household habit learni
     path.join(skillRoot, 'references', 'habit-learning.md'),
     'utf8',
   );
-  const habitHeading = '### 新家庭先学习习惯，再设计第一条自动化（推荐）';
-  const directHeading = '### 用 LLM Agent 设计并创建自动化（主用法）';
-  assert.ok(rootReadme.indexOf(habitHeading) >= 0, 'README must expose habit learning');
-  assert.ok(
-    rootReadme.indexOf(habitHeading) < rootReadme.indexOf(directHeading),
-    'habit learning must be offered before direct automation',
-  );
+  assert.ok(entry.includes('references/habit-learning.md'));
+  assert.ok(entry.indexOf('新家庭习惯学习') < entry.indexOf('## 极客版编排目标'));
   for (const fragment of [
-    'skills/xgg-rule-authoring/references/habit-learning.md',
-    '一张统一观察图',
+    '默认一张统一图',
+    '--baseline-quiet-ms 2000 --baseline-hard-cap-ms 60000 --debounce-ms 5000',
+    '--duration-days 1',
     'xgg learn plan --include-context --pretty',
-    'start（disabled）→ start --enable --plan-id <reviewed-plan-id> → capture → status → finish →（如需澄清：clarify → 再次 finish）→ profile',
+    'learn start --enable --plan-id <reviewed-plan-id>',
     'xgg learn capture --study-dir <private-study-dir> --follow',
     'xgg learn status --study-dir <private-study-dir> --local-only',
     'xgg learn finish --study-dir <private-study-dir>',
@@ -208,25 +241,25 @@ test('root and npm READMEs route Agents through one-graph household habit learni
     'durable phase',
     '--exclude-room <room-id...>',
     '--exclude-device <did...>',
-    '不能按来源数量、房间、优先级、A/B 区或 16 路估算预先拆成多张规则',
-    '单图只说明采集源位于同一规则，不等于“全屋完整”',
-    '设备覆盖、房间覆盖和信号覆盖',
-    '所有具备 notify 的整体及分区照度',
+    '不得按来源数量、房间、P0/P1 优先级、16 路估算或 A/B 区拆图',
+    '不得因所有 included signal 都在同一 `graph` 就声称“全屋完整”',
+    '规划覆盖与观察覆盖要分开',
+    '设备整体以及每个分区 service 暴露的**全部** illumination',
     'people-num',
-    'enable 边界和预期 preload 来源',
+    'enable 边界与图中明确的 expected-preload source 集合',
     'source transaction',
-    '不得跨越日志 gap',
+    '不得跨 gap 拼接',
     'semanticDigest',
     'layoutDigest',
     '.xgg-private/habit-learning/<session-id>/',
-    '最终拉取并落盘 → 停用并 readback',
+    '只有 final capture 已提交后才能 disable',
     'fail-safe 停用并 readback',
     'current',
     'expired',
     'invalidated',
     'insufficient',
   ]) {
-    assert.ok(rootReadme.includes(fragment), `README habit workflow must include ${fragment}`);
+    assert.ok(habitReference.includes(fragment), `Skill habit workflow must include ${fragment}`);
   }
   for (const fragment of [
     '## 新家庭先学习习惯',
@@ -248,10 +281,9 @@ test('root and npm READMEs route Agents through one-graph household habit learni
   ]) {
     assert.ok(npmReadme.includes(fragment), `npm README habit workflow must include ${fragment}`);
   }
-  const callerFacing = `${rootReadme}\n${habitReference}`;
   for (const subcommand of ['plan', 'start', 'capture', 'status', 'clarify', 'finish', 'profile']) {
     assert.match(
-      callerFacing,
+      habitReference,
       new RegExp(`\\bxgg learn ${subcommand}\\b`),
       `caller-facing habit workflow must advertise learn ${subcommand}`,
     );
@@ -334,11 +366,8 @@ test('habit-learning reference reason codes exactly match the Core planning sche
   assert.deepEqual(referenceCodes, schemaCodes);
 });
 
-test('README verification snippets fail closed for placeholders and the wrong Agent', async () => {
-  const readmePaths = [
-    path.join(repositoryRoot, 'README.md'),
-    path.join(repositoryRoot, 'packages', 'cli', 'README.md'),
-  ];
+test('Skill and npm README verification snippets fail closed for placeholders and the wrong Agent', async () => {
+  const readmePaths = [installGuide, path.join(repositoryRoot, 'packages', 'cli', 'README.md')];
   const inventory = JSON.stringify([
     { name: 'xgg-rule-authoring', agents: ['Codex', 'Claude Code'] },
   ]);

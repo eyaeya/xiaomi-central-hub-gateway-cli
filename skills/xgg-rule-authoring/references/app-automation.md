@@ -73,9 +73,18 @@ xgg cloud automation enable "$RULE_ID" --home-id "$HOME_ID" --snapshots-dir "$SN
 xgg cloud automation view "$RULE_ID" --home-id "$HOME_ID"
 ```
 
-若用户只要停用草案，验收止于停用读回。测试结束或获授权要停用时，用 `cloud automation disable "$RULE_ID" --home-id "$HOME_ID" --snapshots-dir "$SNAPSHOTS_DIR"` 并再次读回。品类启用前重核当前设备范围；会引起物理动作的运行按用户授权范围安排。
+若用户只要停用草案，验收止于停用读回。测试结束或获授权要停用时，用 `xgg cloud automation disable "$RULE_ID" --home-id "$HOME_ID" --snapshots-dir "$SNAPSHOTS_DIR"` 并再次读回。品类启用前重核当前设备范围；会引起物理动作的运行按用户授权范围安排。
 
-手动场景使用 `cloud scene create/view` 和相同的预览确认流程。文件只写 `name` 和 `actions`（`timeZone` 可选）。读回场景及影响后，有运行授权才用 `xgg cloud scene run "$SCENE_ID" --home-id "$HOME_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。启停流程用于自动化。
+手动场景使用 `cloud scene create/view` 和相同的预览确认流程。文件只写 `name` 和 `actions`（`timeZone` 可选）。先预览并确认动作及作用设备，得到用户确认后再用同一文件、家庭和预览返回的 `planId` 提交。用返回的场景 ID 读回。
+
+```bash
+xgg cloud scene create --home-id "$HOME_ID" --body ./scene.json --dry-run
+xgg cloud scene create --home-id "$HOME_ID" --body ./scene.json \
+  --apply --confirm-plan-id "$PLAN_ID" --snapshots-dir "$SNAPSHOTS_DIR"
+xgg cloud scene view "$SCENE_ID" --home-id "$HOME_ID"
+```
+
+读回场景及影响后，有运行授权才用 `xgg cloud scene run "$SCENE_ID" --home-id "$HOME_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。启停流程用于自动化。
 
 ### 管理已有自动化
 
@@ -119,7 +128,7 @@ xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_
 
 向用户分别报告配置读回、启停状态与运行证据。用 App 日志和获准的测试输入核对触发与分支，再用 `cloud device get --source device` 之类的可用直读证明设备动作，通知动作可用可归属日志核对，手机投递由实际收件确认。配置通过、`evidence: "stored-metadata"` 与空日志各有其证据边界。
 
-设备改名用 `cloud device rename --home-id "$HOME_ID" --did "$DID" --name "$NEW_NAME" --snapshots-dir "$SNAPSHOTS_DIR"`，应用后核对设备清单。极客版的每日属性模板走 [极客版计划与验收](operations.md)，命令为 `xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" --dry-run`。模板 JSON 包含 `id`、`name`、`at` 与 `actions`。每项动作填写 `did`、`property`、`value` 和可选的 `siid`，例如 `{"did":"<DID>","property":"on","siid":2,"value":false}`。按该网关实时规格选择属性和值。
+设备改名用 `xgg cloud device rename --home-id "$HOME_ID" --did "$DID" --name "$NEW_NAME" --snapshots-dir "$SNAPSHOTS_DIR"`，应用后核对设备清单。极客版的每日属性模板走 [极客版计划与验收](operations.md)，命令为 `xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" --dry-run`。模板 JSON 包含 `id`、`name`、`at` 与 `actions`。每项动作填写 `did`、`property`、`value` 和可选的 `siid`，例如 `{"did":"<DID>","property":"on","siid":2,"value":false}`。按该网关实时规格选择属性和值。
 
 ## App 画像
 

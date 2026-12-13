@@ -4,7 +4,7 @@
 
 ## 目录
 
-- [运行项目内的最新 CLI](#运行项目内的最新-cli)
+- [核对本机 CLI](#核对本机-cli)
 - [登录与写前保护](#登录与写前保护)
 - [输出和退出码](#输出和退出码)
 - [创建修改与原子写入](#创建修改与原子写入)
@@ -17,16 +17,9 @@
 - [备份与高风险恢复](#备份与高风险恢复)
 - [完成标准](#完成标准)
 
-## 运行项目内的最新 CLI
+## 核对本机 CLI
 
-先确认命令来自当前项目/已同步 Skill 对应的构建，不要把同版本号的旧 npm 安装当作最新代码：
-
-```bash
-pnpm build
-node packages/cli/dist/cli.js --help
-```
-
-发布安装场景可用 `xgg --help`，但处理未发布改动时一律把下文 `xgg` 替换为项目内 `node packages/cli/dist/cli.js`。Skill 正文有 content build marker；仓库 Skill、package mirror 与实际安装目录还应做递归字节对比。
+日常使用 `xgg --version` 和 `xgg --help` 确认入口。需要安装或修复时见 [本机安装指南](installation.md)。以下示例中的尖括号和大写变量均须替换为当前任务已核对的值。多步写入按授权逐步运行，逐次检查退出码和读回。
 
 ## 登录与写前保护
 
@@ -71,14 +64,43 @@ export XGG_SNAPSHOTS_DIR="$PWD/.xgg-local/snapshots"
 
 ## 创建修改与原子写入
 
-标准增量路径：
+每天定时写一个或多个设备属性，可先用极客版模板。先查目标设备的网关规格，按真实 DID、服务、属性和值准备 `./timer.json`。选择未占用的字母数字 ID。
+
+```json
+{"id":"eveningLight","name":"晚间照明","at":"19:30","actions":[{"did":"<DID>","property":"on","siid":2,"value":true}]}
+```
 
 ```bash
-xgg rule new --name "<name>"
-xgg rule node add --rule-id <rid> --type <type> --id <stable-node-id> ...
-xgg rule edge add --rule-id <rid> --from <source:pin> --to <target:pin>
-xgg rule layout <rid>
+xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" --dry-run
 ```
+
+向用户核对家庭、网关、时间、动作和停用状态，确认后才提交，用该预览的 `planId` 替换 `PLAN_ID`。读回后走同一套校验与启用流程。
+
+```bash
+xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" \
+  --apply --confirm-plan-id "$PLAN_ID" --snapshots-dir "$XGG_SNAPSHOTS_DIR"
+xgg rule view eveningLight --base-url "$GATEWAY_URL"
+```
+
+查看单条图用 `xgg rule get "$RULE_ID"`。检查节点、连线和启用状态用 `xgg rule view "$RULE_ID"`。`xgg dump` 只用于资源索引，读取不完整时会返回 `partial:true` 和非零退出码，恢复使用下文的备份流程。
+
+先设 `XGG_AGENT_MODE=1`，将 `XGG_SNAPSHOTS_DIR` 指向私有目录并导出这两个环境变量。以下为按键触发动作的停用草案，先用 `xgg device spec` 分别确认事件、属性与值。创建后从结果取回 `RULE_ID`，再继续。
+
+```bash
+xgg rule new --name "单击开灯"
+# 以下使用本次新建的规则 ID
+xgg rule node add --rule-id "$RULE_ID" --type deviceInput \
+  --device-did "$BUTTON_DID" --device-event click --id nClick
+xgg rule node add --rule-id "$RULE_ID" --type deviceOutput \
+  --device-did "$LIGHT_DID" --device-property on --value true --id nAction
+xgg rule edge add --rule-id "$RULE_ID" --from nClick:output --to nAction:trigger
+xgg rule layout "$RULE_ID"
+xgg rule validate --rule-id "$RULE_ID" --spec-aware
+xgg rule lint --rule-id "$RULE_ID" --strict
+xgg rule view "$RULE_ID"
+```
+
+读回后按 [启用与验证](#校验启用与运行证明) 处理。停用用 `xgg rule disable "$RULE_ID"` 并读回 `enable=false`。仅在用户明确要求删除且核对规则 ID、引用和备份后，执行 `xgg rule delete "$RULE_ID"`，再查 `xgg rule list` 确认消失。
 
 目标化修改：
 
@@ -102,6 +124,8 @@ xgg rule set-tags <rid> --tags "a,b"
 
 ```bash
 xgg rule validate --body ./graph.json
+# 或离线校验标准输入
+xgg rule validate --stdin < ./graph.json
 xgg rule set --body ./graph.json
 ```
 
@@ -130,10 +154,9 @@ xgg rule import --from-file rule-export.json --target-id <target-id> \
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-: "${XGG_NODE_ENTRY:?set absolute current-source dist/cli.js path}"
 : "${TARGET_BASE_URL:?set explicit target URL}"
-CLI=("${NODE_BIN:-node}" "$XGG_NODE_ENTRY")
-[[ -f "$XGG_NODE_ENTRY" ]]
+CLI=(xgg)
+command -v xgg >/dev/null
 
 jq -e '(.externalVariables // []) as $deps | (($deps | type) == "array") and all($deps[]; .scope == "global" and (.expectedType == "number" or .expectedType == "string"))' \
   rule-export.json >/dev/null
@@ -150,12 +173,10 @@ done < target-global-preflight.ndjson
 
 `rule import --from-file <export.json> [--target-id] [--target-name] [--base-url]` 只做 JSON→shell，不访问网关、不执行脚本，stdout 不是写入成功。strict export 已在源网关读取并检查可发现的 modeled local/global；opaque `--cfg` 内部不在证明范围内。replay 会先对所有可发现的 modeled `global` 依赖执行只读 `variable get-config --expect-type`，验证目标上存在且实际类型匹配；不比较值/显示名，也绝不创建、改值或改名。全部 global 通过后才预检捕获的 local 变量（local 精确比较类型、值和显示名），之后才允许首笔变量/规则写入。旧 JSON 真正没有可发现 global 依赖仍兼容；若 modeled node 命令引用 global 却没有 command+top-level typed declaration，或 declaration 没有可信 `expectedType`，same-ID/clone 都在输出脚本前 fail closed。same-ID replay 在 staging 前兼容准备本地变量，第一次 target-graph write 原子写禁用空图；clone 用 `--expect-absent` 预留禁用空壳，再创建改写为 `R<target-id>` 的本地变量。节点/边均在 disabled 状态重建；源启用时只在末尾恢复 enable，源禁用则保持禁用。
 
-生成脚本默认 `XGG=xgg` 且 snapshot 目录是 `/tmp`；执行前必须覆盖成当前源码构建与工作目录内安全 SNAPSHOTS_DIR。直接 `rule export --format shell` 会嵌入 export 所连接的 URL；要换目标用上例 JSON + 显式 `rule import --base-url <target>` 渲染。import 省略 flag 时会先读取**渲染进程**的 `XGG_BASE_URL`：若它已设置，就硬编码进脚本，之后执行时的 `BASE_URL` 不能覆盖；只有渲染时两者都没有，脚本才保留运行时 `BASE_URL` fallback。不要依赖这个隐式分支，始终显式传目标。`XGG` 只接受一个 executable path，绝不能写 `XGG="node ..."` 或 `XGG="pnpm ..."`；未发布源码用 #180 的两个独立 argv 元素：
+生成脚本默认 `XGG=xgg` 且 snapshot 目录是 `/tmp`；执行前须核对 xgg 入口并设置工作目录内私有的 SNAPSHOTS_DIR。直接 `rule export --format shell` 会嵌入 export 所连接的 URL；要换目标用上例 JSON + 显式 `rule import --base-url <target>` 渲染。import 省略 flag 时会先读取**渲染进程**的 `XGG_BASE_URL`：若它已设置，就硬编码进脚本，之后执行时的 `BASE_URL` 不能覆盖；只有渲染时两者都没有，脚本才保留运行时 `BASE_URL` fallback。不要依赖这个隐式分支，始终显式传目标。`XGG` 只接受一个 executable path，绝不能写 `XGG="node ..."` 或 `XGG="pnpm ..."`。用 npm 安装时执行已审阅、已获授权的脚本前确认未指定其他 `XGG_NODE_ENTRY`，预检和重放使用同一入口。
 
 ```bash
-XGG_NODE_ENTRY="$(pwd -P)/packages/cli/dist/cli.js" \
-  NODE_BIN="$(command -v node)" \
-  SNAPSHOTS_DIR="$(pwd -P)/snapshots" bash replay.sh
+XGG="$(command -v xgg)" SNAPSHOTS_DIR="$PWD/snapshots" bash replay.sh
 ```
 
 路径含空格仍保持单一 argv，脚本不用 `eval`/拆词。脚本是逐命令事务，不是 replay-wide lease；global/local **预检**全为只读，失败时没有写入，但通过后仍可能并发漂移。same-ID 会在 graph staging 前逐个兼容创建缺失 local；按上段预先 disable 后，若此阶段中断，旧图保持原内容但仍是 disabled，同时只留下部分 local 创建。未按要求预先停用的旧图则可能仍 enabled，这正是禁止跳过该步骤的原因。clone 先预留 disabled 空壳，再创建 local。任何 target graph staging 之后失败，才会留下 disabled partial graph/变量。执行期间停止网页和其他 writer；失败后按所处阶段同时 readback 规则 enable/图与变量，并用逐写 snapshot 检查/恢复。成功后固定跑 spec-aware validate、strict lint 与 view/readback，只有用户授权才触发。
@@ -167,6 +188,8 @@ XGG_NODE_ENTRY="$(pwd -P)/packages/cli/dist/cli.js" \
 - `--strict-roundtrip` 拒绝 modeled semantic-loss warning；lossless opaque same-ID fallback 是带信息 warning 的例外。
 
 ## 变量与表达式
+
+先用 `xgg variable list` 查 scope 和依赖。修改显示名用 `xgg variable set-config --scope global --id "$ID" --name "$LABEL"`，再用 `get-config` 读回。删除前核对引用和授权，按单个 ID 用 `xgg variable delete --scope global --id "$ID"`，再查清单。规则内变量把 global 换成对应的 `R<rule-id>`。
 
 需要灯光随时间变化的表达式时，先读 [lighting-formulas.md](lighting-formulas.md)，用离线 `xgg light formula` 生成并预览；写入变量/规则继续遵循本节契约。
 
@@ -277,9 +300,14 @@ enable 成功只证明启用。运行完成必须用对应 node/edge 日志、�
 
 ```bash
 xgg rule logs <rid> --tail 50 --json
+xgg rule logs "$RULE_ID" --level error --tail 50 --json
 xgg rule trace <rid> --pretty
 xgg rule trace <rid> --node <nid> --max-blocks 16 --max-steps 200
+xgg rule trace "$RULE_ID" --edge 'nClick.output->nAction.trigger' \
+  --watch 'node:nAction' --start-step 1 --end-step 100 --next-from 10
 ```
+
+用当前图中的真实节点和 pin 替换示例。按时间过滤时 `--since` 和 `--until` 使用 ISO 时间或 Unix 毫秒。
 
 - `link source.pin → target.pin = 事件` 是边触发；`node [value]` 是取值/分支；`success/failed` 是动作结果。
 - 空日志不能证明从未运行：扫描受网关保留窗口、分页、`--max-blocks`、parser 与 tail 限制。
