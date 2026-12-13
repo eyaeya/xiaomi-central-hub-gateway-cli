@@ -21,11 +21,13 @@
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。npm 包：[`@eyaeya/xgg-cli`](https://www.npmjs.com/package/@eyaeya/xgg-cli)、[`@eyaeya/xgg-core`](https://www.npmjs.com/package/@eyaeya/xgg-core)。
 
-## v3.5.0 管理米家 App 自动化及排查设备关联
+## v3.5.1 米家 App 自动化写入确认
+
+改名和删除分别绑定用户确认的操作。改名检查触发与动作是否完整，编辑会核对已移除的节假日限制。房间归属冲突时暂停相关品类写入。仅 JSON 键序变化时计划 ID 保持稳定。
 
 在同一家庭按精确规则 ID 预览、确认并编辑、改名或删除 App 自动化。跨侧诊断按设备区分触发、条件、查询和动作，能显示经由手动场景或 App 设备组的关联。房间归属支持米家续页。
 
-Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.5.0/skills/xgg-rule-authoring/references/app-automation.md) 查看流程与 JSON。未指定侧且极客版可以实现完整需求时，优先使用极客版。完整 Skill 已随 npm 包分发。
+Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.5.1/skills/xgg-rule-authoring/references/app-automation.md) 查看流程与 JSON。未指定侧且极客版可以实现完整需求时，优先使用极客版。完整 Skill 已随 npm 包分发。
 
 ## v3.3.2：用米极桥把 App 生态设备接入极客版
 
@@ -436,7 +438,7 @@ xgg update --registry https://registry.npmmirror.com
 # 当前 shell 的更新检查使用指定来源；不改 npm 的全局 registry 配置。
 export XGG_UPDATE_REGISTRY=https://registry.npmmirror.com
 
-# 关闭自动更新；仍可显式运行 xgg update。
+# 仅当用户明确要求时关闭自动升级和 Skill 自动修复。日常查询保留默认设置。
 export XGG_AUTO_UPDATE=0
 ```
 

@@ -104,7 +104,7 @@ RC4/signature 和 session cookies。HTTPS transport 负责顶层 HTTP/API code �
 响应；HTTP/API 外层由 transport 校验后剥离，fixture 明确只代表其真实 `result` 容器。
 本次补采以网络白名单禁止登录/刷新，未进行物理写入。
 
-设备组只公开 `extra.member_list.member_ship` 的成员 DID 键，投影为 `groupMembers`。成员值和其余 `extra` 不进入设备输出。仅合并同一账号返回的精确家庭与房间，游标重复、缺失、超限或续页不可用时 `cloud home list` 返回 `roomAssignmentsComplete: false`，已知房间仍可读。限定房间的 App 品类计划需要完整归属。接口细节见 [实机探查](../superpowers/probes/2026-12-13-mihomehub-comparison-discovery.md)。
+设备组只公开 `extra.member_list.member_ship` 的成员 DID 键，投影为 `groupMembers`。成员值和其余 `extra` 不进入设备输出。仅合并同一账号返回的精确家庭与房间，游标重复、缺失、超限或续页不可用时 `cloud home list` 返回 `roomAssignmentsComplete: false`，已知房间仍可读。同一家庭同一 DID 跨房间冲突也会标为不完整。分页齐全时，仅阻止涉及冲突房间的品类预览和提交，同一房间内重复出现的 DID 仍可正常合并。接口细节见 [实机探查](../superpowers/probes/2026-12-13-mihomehub-comparison-discovery.md)。
 
 对应 schema 包括 `CloudHomesResult`、`CloudDevicesResult`、`CloudPropertiesResult`、
 `CloudScenesResult`、`CloudConsumablesResult`；另有已取得的公共 MIoT 真实 spec 节选，

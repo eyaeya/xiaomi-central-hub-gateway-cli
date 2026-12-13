@@ -16,7 +16,7 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.5.0 发布，支持米家 App 自动化原地管理、设备组成员、房间归属续页以及带角色的设备参与证据。CLI 内的 Agent Skill 同步由配套 CLI 管理。
+本包随 xgg v3.5.1 发布，修复操作确认、规则读回与房间归属冲突检查。可支持米家 App 自动化原地管理、设备组成员、房间归属续页以及带角色的设备参与证据。CLI 内的 Agent Skill 同步由配套 CLI 管理。
 
 ## 包内容
 

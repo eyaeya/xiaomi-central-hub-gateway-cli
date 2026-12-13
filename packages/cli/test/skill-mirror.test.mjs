@@ -67,6 +67,13 @@ test('published and repository xgg-rule-authoring Skill directories are byte-ide
   }
 });
 
+test('daily queries inherit user settings without teaching agents an opt-out prefix', async () => {
+  const skill = await readFile(path.join(publishedDir, 'SKILL.md'), 'utf8');
+  assert.match(skill, /日常查询.*自动升级.*自动同步/);
+  assert.match(skill, /继承用户环境/);
+  assert.doesNotMatch(skill, /XGG_AUTO_UPDATE\s*=/);
+});
+
 test('Skill entrypoint has a full-tree build marker and minimal frontmatter', async () => {
   const skill = await readFile(path.join(repositoryDir, 'SKILL.md'), 'utf8');
   const markerLines = skill

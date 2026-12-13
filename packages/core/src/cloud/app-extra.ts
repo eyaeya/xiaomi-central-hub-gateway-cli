@@ -175,10 +175,17 @@ export function normalizeAppTriggerGroup(raw: unknown) {
     ...group,
     triggers: group.triggers.map((item: unknown) => {
       const trigger = asObject(item);
+      // An omitted calendar restriction must also be absent on readback.
+      const extra = asObject(trigger?.extra_json);
+      const filter = extra?.filter ?? '';
+      if (trigger?.src === 'timer')
+        return { ...trigger, extra_json: { ...extra, filter, wday: extra?.wday ?? [] } };
       if (trigger?.src !== 'voice' && trigger?.src !== 'cloud') return item;
       const { name: _name, ...semantic } = trigger;
-      if (trigger.key === 'cloud.sunrise' || trigger.key === 'cloud.sunset')
+      if (trigger.key === 'cloud.sunrise' || trigger.key === 'cloud.sunset') {
         semantic.value_json = undefined;
+        semantic.extra_json = { ...extra, filter };
+      }
       return semantic;
     }),
   };

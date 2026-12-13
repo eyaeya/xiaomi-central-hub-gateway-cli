@@ -20,6 +20,7 @@ import {
   appAutomationToggleFields,
   appCategoryFields,
   asObject,
+  decodeSection,
   isAppLoopHead,
 } from './app-actions.js';
 import { type AppCatalogue, appCatalogue, wireAppAction, wireAppInput } from './app-cards.js';
@@ -51,6 +52,7 @@ import {
   type AppManualSceneReview,
   type AppSceneView,
   type JsonObject,
+  canonicalAppValue,
   factualHash,
   projectBehavior,
 } from './app.js';
@@ -151,6 +153,11 @@ function projectSceneDefinition(scene: JsonObject): JsonObject {
   return Object.fromEntries(keys.map((key) => [key, projectBehavior(scene[key], new Set())]));
 }
 
+async function checkCategoryRooms(client: AppAutomationClient, homeId: string, roomIds: string[]) {
+  if (roomIds.length && !(await client.devices.roomAssignmentsComplete(homeId, roomIds)))
+    invalid('Room assignments are incomplete or conflicting; cannot review the App category scope');
+}
+
 export async function prepareAppScene(
   client: AppAutomationClient,
   homeId: string,
@@ -219,11 +226,13 @@ export async function prepareAppScene(
   const categoryActions: AppCategoryReview[] = [];
   const loopActions: AppLoopReview[] = [];
   const cycleTime = Date.now();
-  if (
-    refs.some((ref) => 'category' in ref && ref.category.roomId !== undefined) &&
-    !(await client.devices.roomAssignmentsComplete())
-  )
-    invalid('Room assignments are incomplete; cannot review the App category scope');
+  await checkCategoryRooms(
+    client,
+    homeId,
+    refs.flatMap((ref) =>
+      'category' in ref && ref.category.roomId !== undefined ? [ref.category.roomId] : [],
+    ),
+  );
   const categoryDevices = refs.some((ref) => 'category' in ref)
     ? await client.devices.listDevices(homeId)
     : [];
@@ -479,20 +488,11 @@ const serviceMetadata = new Set([
 ]);
 
 function sameRetainedMetadata(before: JsonObject, actual: JsonObject) {
-  const exact = (value: unknown, depth = 0): unknown => {
-    if (depth > 32) invalid('App metadata is too deeply nested to verify');
-    if (Array.isArray(value)) return value.map((item) => exact(item, depth + 1));
-    const row = asObject(value);
-    if (!row) return value;
-    return Object.fromEntries(
-      Object.keys(row)
-        .sort()
-        .map((key) => [key, exact(row[key], depth + 1)]),
-    );
-  };
   assertPreservableAppWire(actual);
   const retained = (wire: JsonObject) =>
-    exact(Object.fromEntries(Object.entries(wire).filter(([key]) => !serviceMetadata.has(key))));
+    canonicalAppValue(
+      Object.fromEntries(Object.entries(wire).filter(([key]) => !serviceMetadata.has(key))),
+    );
   return factualHash(retained(before)) === factualHash(retained(actual));
 }
 
@@ -638,11 +638,11 @@ export async function applyAppScene(
   if (plan.categoryActions?.length) {
     client.devices.clearCache();
     const home = await client.home(plan.homeId);
-    if (
-      plan.categoryActions.some(({ scope }) => scope.kind === 'room') &&
-      !(await client.devices.roomAssignmentsComplete())
-    )
-      invalid('Room assignments are incomplete; cannot review the App category scope');
+    await checkCategoryRooms(
+      client,
+      plan.homeId,
+      plan.categoryActions.flatMap(({ scope }) => (scope.kind === 'room' ? [scope.roomId] : [])),
+    );
     const devices = await client.devices.listDevices(plan.homeId);
     categoryActions = plan.categoryActions.map(({ commandType, scope, branch, order }) =>
       reviewAppCategory(
@@ -798,18 +798,43 @@ export async function applyAppScene(
 
 type IdentityChange = { operation: 'rename'; name: string } | { operation: 'delete' };
 
-export async function prepareAppAutomationIdentity(
+function assertRenameDefinition(wire: JsonObject) {
+  assertPreservableAppWire(wire);
+  const triggers = asObject(decodeSection(wire.scene_trigger))?.triggers;
+  const actions = asObject(decodeSection(wire.scene_action))?.actions;
+  for (const items of [triggers, actions]) {
+    if (
+      !Array.isArray(items) ||
+      !items.length ||
+      !items.every((item) => {
+        const card = asObject(item);
+        return card && Object.keys(card).length > 0;
+      })
+    )
+      throw new SchemaError(
+        'App automation definition is incomplete; cannot rename safely',
+        domain,
+      );
+  }
+}
+
+async function reviewIdentityChange(
   client: AppAutomationClient,
   homeId: string,
-  id: string,
-  change: IdentityChange,
+  sceneId: string,
+  input: IdentityChange,
 ) {
-  const current = await requireAppAutomation(client, homeId, id, change.operation === 'delete');
-  if (change.operation === 'rename' && change.name !== current.scene.name)
-    assertPreservableAppWire(current.wire);
+  // Capture only the operation and its scalar arguments before the first await.
+  const change: IdentityChange =
+    input.operation === 'rename'
+      ? { operation: 'rename', name: input.name }
+      : { operation: input.operation };
+  if (change.operation !== 'rename' && change.operation !== 'delete')
+    invalid('Unknown App automation operation');
   if (
     change.operation === 'rename' &&
-    (!change.name ||
+    (typeof change.name !== 'string' ||
+      !change.name ||
       change.name.length > 100 ||
       change.name.trim() !== change.name ||
       /\p{Cc}/u.test(change.name))
@@ -817,22 +842,41 @@ export async function prepareAppAutomationIdentity(
     invalid(
       'App automation name must be 1–100 characters without surrounding whitespace or control characters',
     );
-  if (
-    change.operation === 'rename' &&
-    change.name !== current.scene.name &&
-    (await client.list(homeId)).some((entry) => entry.id !== id && entry.name === change.name)
-  )
-    invalid('A scene already has this name in the selected home');
+  const current = await requireAppAutomation(
+    client,
+    homeId,
+    sceneId,
+    change.operation === 'delete',
+  );
   const { revision, referencedBy, scene } = current;
-  return {
+  if (change.operation === 'rename' && change.name !== scene.name) {
+    assertRenameDefinition(current.wire);
+    if (
+      (await client.list(homeId)).some(
+        (entry) => entry.id !== sceneId && entry.name === change.name,
+      )
+    )
+      invalid('A scene already has this name in the selected home');
+  }
+  const plan = {
     change,
     homeId,
-    sceneId: id,
+    sceneId,
     revision,
     before: scene,
     referencedBy,
-    planId: factualHash([homeId, id, revision, change]),
+    planId: factualHash([homeId, sceneId, revision, change]),
   };
+  return { current, plan };
+}
+
+export async function prepareAppAutomationIdentity(
+  client: AppAutomationClient,
+  homeId: string,
+  id: string,
+  change: IdentityChange,
+) {
+  return (await reviewIdentityChange(client, homeId, id, change)).plan;
 }
 
 type AppAutomationIdentityPlan = Awaited<ReturnType<typeof prepareAppAutomationIdentity>>;
@@ -851,16 +895,20 @@ export function appAutomationIdentityPreview(plan: AppAutomationIdentityPlan) {
 
 export async function applyAppAutomationIdentity(
   client: AppAutomationClient,
-  plan: AppAutomationIdentityPlan,
+  preview: AppAutomationIdentityPlan,
   reviewedPlanId: string,
   prewrite: Prewrite,
 ) {
-  if (plan.planId !== reviewedPlanId)
+  if (preview.planId !== reviewedPlanId)
     invalid('App automation plan changed; review another dry run');
+  const { current, plan } = await reviewIdentityChange(
+    client,
+    preview.homeId,
+    preview.sceneId,
+    preview.change,
+  );
+  if (plan.planId !== reviewedPlanId) invalid('App automation changed; review another dry run');
   const { homeId, sceneId, change } = plan;
-  const deleted = change.operation === 'delete';
-  const current = await requireAppAutomation(client, homeId, sceneId, deleted);
-  if (current.revision !== plan.revision) invalid('App automation changed; review another dry run');
   const target = { homeId, sceneId, name: current.scene.name };
   if (change.operation === 'rename' && current.scene.name === change.name)
     return {
@@ -871,11 +919,6 @@ export async function applyAppAutomationIdentity(
       status: 'readback' as const,
     };
   const home = await client.home(homeId);
-  if (
-    change.operation === 'rename' &&
-    (await client.list(homeId)).some((scene) => scene.id !== sceneId && scene.name === change.name)
-  )
-    invalid('A scene already has this name in the selected home');
   const renameBody =
     change.operation === 'rename'
       ? updatedAppAutomationBody(current.wire, home, sceneId, current.enabled, {
