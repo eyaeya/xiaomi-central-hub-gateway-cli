@@ -232,7 +232,8 @@ export class CloudClient {
   private homeCache:
     | CacheEntry<{
         homes: z.infer<typeof CloudHomesResult>['homelist'];
-        roomAssignmentsComplete: boolean;
+        pagesComplete: boolean;
+        conflictingRooms: Map<string, Set<string>>;
       }>
     | undefined;
   private readonly deviceCache = new Map<string, CacheEntry<CloudDeviceSummary[]>>();
@@ -265,8 +266,12 @@ export class CloudClient {
     return (await this.homeDirectory()).homes;
   }
 
-  async roomAssignmentsComplete() {
-    return (await this.homeDirectory()).roomAssignmentsComplete;
+  async roomAssignmentsComplete(homeId?: string, roomIds?: readonly string[]) {
+    const { pagesComplete, conflictingRooms } = await this.homeDirectory();
+    if (!pagesComplete) return false;
+    if (homeId === undefined) return conflictingRooms.size === 0;
+    const conflicts = conflictingRooms.get(homeId);
+    return !conflicts || (roomIds !== undefined && !roomIds.some((id) => conflicts.has(id)));
   }
 
   private async homeDirectory() {
@@ -303,7 +308,23 @@ export class CloudClient {
       hasMore = result.data.has_more;
       cursor = result.data.max_id;
     }
-    const value = { homes, roomAssignmentsComplete: !hasMore && assignmentsRecognized };
+    const conflictingRooms = new Map<string, Set<string>>();
+    for (const home of homes) {
+      const membership = new Map<string, string>();
+      const conflicts = new Set<string>();
+      for (const room of home.roomlist ?? []) {
+        for (const did of room.dids ?? []) {
+          const previous = membership.get(did);
+          if (previous !== undefined && previous !== room.id) {
+            conflicts.add(previous);
+            conflicts.add(room.id);
+          }
+          membership.set(did, room.id);
+        }
+      }
+      if (conflicts.size) conflictingRooms.set(home.id, conflicts);
+    }
+    const value = { homes, pagesComplete: !hasMore && assignmentsRecognized, conflictingRooms };
     this.homeCache = {
       expiresAt: this.now() + this.deviceCacheTtlMs,
       value: structuredClone(value),

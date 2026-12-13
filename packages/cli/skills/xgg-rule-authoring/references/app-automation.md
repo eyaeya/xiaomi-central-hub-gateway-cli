@@ -91,7 +91,9 @@ xgg cloud automation delete "$RULE_ID" --home-id "$HOME_ID" --dry-run
 - `rename` 只传新名称，复核原定义、启用状态和新名称。用它保留旧卡片、规则分支和定时定义。
 - `delete` 按精确 ID 永久删除。核对启用状态和 `referencedBy`，说明这是能够解析出的引用。用户确认删除后再提交，快照用于核对原定义，删除后重新创建会取得新的 ID。
 
-取得该操作专属的 `planId` 后，在**同一条命令**上把 `--dry-run` 换成 `--apply --confirm-plan-id "$PLAN_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。编辑和改名完成时核对 `status: "readback"` 及原 ID，再按 `view` 检查定义或名称。删除用 `deleted: true` 和成功列表查询中的精确 ID 缺失验收。若回执未确认，先查原 ID 与家庭清单，再决定后续操作。
+从 3.5.1 起，改名前要能读到非空触发和主动作。如果详情缺失，先按原 ID 重查。限定房间的品类动作遇到归属冲突时，核对 `cloud home list` 与该家庭的设备清单，待归属明确后重新预览。保留用户指定房间，禁止扩大为全屋。升级后旧计划若失效，重新预览并请用户确认。
+
+取得该操作专属的 `planId` 后，在**同一条命令**上把 `--dry-run` 换成 `--apply --confirm-plan-id "$PLAN_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。编辑和改名完成时核对 `status: "readback"` 及原 ID。实际改动还要核对 `definitionConfirmed: true`，再按 `view` 检查定义或名称。将工作日改为每天时，逐个检查定时或日出日落触发的 `extra_json.filter` 及 `timewindow.filter`，确认应移除的限制已清空。遇到 `NOT_CONFIRMED` 时先读回，禁止自动重发。删除用 `deleted: true` 和成功列表查询中的精确 ID 缺失验收。若回执未确认，先查原 ID 与家庭清单，再决定后续操作。
 
 ## 读取与排障
 

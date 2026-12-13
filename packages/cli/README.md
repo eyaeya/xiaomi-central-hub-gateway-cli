@@ -2,11 +2,13 @@
 
 米家云端设备控制与小米中枢网关极客版命令行工具。安装后提供 `xgg`：直接读写米家设备，自主取码登录中枢，读取设备/规则/变量，编辑自动化规则图、管理变量与备份、学习家庭习惯，并读取规则运行日志与 trace。
 
-## v3.5.0 管理米家 App 自动化及排查设备关联
+## v3.5.1 米家 App 自动化写入确认
+
+改名和删除分别绑定用户确认的操作。改名检查触发与动作是否完整，编辑会核对已移除的节假日限制。房间归属冲突时暂停相关品类写入。仅 JSON 键序变化时计划 ID 保持稳定。
 
 在同一家庭按精确规则 ID 预览、确认并编辑、改名或删除 App 自动化。跨侧诊断按设备区分触发、条件、查询和动作，能显示经由手动场景或 App 设备组的关联。房间归属支持米家续页。
 
-Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.5.0/skills/xgg-rule-authoring/references/app-automation.md) 查看流程与 JSON。未指定侧且极客版可以实现完整需求时，优先使用极客版。完整 Skill 已随 npm 包分发。
+Agent 从 [App 自动化操作指南](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.5.1/skills/xgg-rule-authoring/references/app-automation.md) 查看流程与 JSON。未指定侧且极客版可以实现完整需求时，优先使用极客版。完整 Skill 已随 npm 包分发。
 
 ## v3.3.2：用米极桥把 App 生态设备接入极客版
 
@@ -65,7 +67,7 @@ xgg update --registry https://registry.npmmirror.com
 
 默认先使用 npm 官方源，失败后回退 npmmirror，检查与暂存安装均支持回退；`--registry <https-url>` / `XGG_UPDATE_REGISTRY` 可选择可信来源，命令行选项优先。镜像可能延迟或不可达，结果标记来源与降级状态，不能把离线当成最新，也不保证所有大陆网络均可用。升级固定已检查的版本，不因镜像落后而降级。
 
-有限前台只读命令通过命令行解析后、业务查询前会自动检查：成功检查后间隔至少 24 小时，失败后至少 1 小时。`XGG_AUTO_UPDATE=0` 关闭自动更新；显式 `xgg update` 仍可运行。写操作、登录/扫码、logout、原始 api、持续 watch/follow、help/version、CI 与后台 daemon 不触发。升级后立即切换新 CLI 执行本次查询，旧 CLI 不先执行业务动作，新进程跳过重复更新，因此查询只执行一次。提示只写 stderr，业务 stdout 与退出码来自实际执行查询的 CLI；离线等更新失败继续原查询。已有 daemon 保持会话，Agent 代码在下次正常登录时更新。
+有限前台只读命令通过命令行解析后、业务查询前会自动检查：成功检查后间隔至少 24 小时，失败后至少 1 小时。日常查询请直接运行 `xgg`，Agent 应继承用户环境。仅按用户明确要求设置 `XGG_AUTO_UPDATE=0`，它会同时关闭自动升级和 Skill 自动修复。写操作、登录/扫码、logout、原始 api、持续 watch/follow、help/version、CI 与后台 daemon 不触发。升级后立即切换新 CLI 执行本次查询，旧 CLI 不先执行业务动作，新进程跳过重复更新，因此查询只执行一次。提示只写 stderr，业务 stdout 与退出码来自实际执行查询的 CLI；离线等更新失败继续原查询。已有 daemon 保持会话，Agent 代码在下次正常登录时更新。
 
 v3.2.1 起自动同步已识别的安装副本，首次安装仍需完成下面的 Agent 注册流程。3.2.0 自动升级到新版时，同次查询会同步 Skill；旧版显式 `xgg update` 首次升级没有交接进程，须在后续符合条件的查询或再次 `xgg update` 同步。自定义安装路径用 `XGG_SKILL_DIRS`（系统路径分隔符分隔的完整 Skill 目录）。完整发现范围与备份恢复见[升级说明](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli/blob/v3.2.2/README.md#检查与升级)。
 

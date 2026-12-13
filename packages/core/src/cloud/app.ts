@@ -197,7 +197,11 @@ function collectDeviceReferences(value: unknown, ids: Set<string>): void {
       for (const item of entry) pending.push(item);
       continue;
     }
-    for (const [key, child] of Object.entries(asObject(entry) ?? {})) {
+    const row = asObject(entry);
+    if (!row) continue;
+    // The derived device sets participate in plan revisions, just like the wire definition.
+    for (const key of Object.keys(row).sort()) {
+      const child = row[key];
       if (key === 'did' || key === 'device_id' || key === 'deviceId') {
         const did = wireDeviceId(child);
         if (did) ids.add(did);
@@ -250,8 +254,8 @@ export interface AppManualSceneReview {
   definitionFingerprint: string;
 }
 
-function canonicalSection(value: unknown, depth = 0): unknown {
-  if (depth > 32) throw new ConfigError('App manual scene definition is too deeply nested', domain);
+export function canonicalAppValue(value: unknown, decodeJson = false, depth = 0): unknown {
+  if (depth > 32) throw new ConfigError('App definition is too deeply nested', domain);
   if (
     typeof value === 'number' &&
     (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
@@ -260,7 +264,8 @@ function canonicalSection(value: unknown, depth = 0): unknown {
       'App definition contains a number that cannot be compared safely',
       domain,
     );
-  if (Array.isArray(value)) return value.map((item) => canonicalSection(item, depth + 1));
+  if (Array.isArray(value))
+    return value.map((item) => canonicalAppValue(item, decodeJson, depth + 1));
   const row = asObject(value);
   if (!row) return value;
   return Object.fromEntries(
@@ -268,9 +273,17 @@ function canonicalSection(value: unknown, depth = 0): unknown {
       .sort()
       .map((key) => [
         key,
-        canonicalSection(key.endsWith('_json') ? decodeSection(row[key]) : row[key], depth + 1),
+        canonicalAppValue(
+          decodeJson && key.endsWith('_json') ? decodeSection(row[key]) : row[key],
+          decodeJson,
+          depth + 1,
+        ),
       ]),
   );
+}
+
+function canonicalSection(value: unknown) {
+  return canonicalAppValue(value, true);
 }
 
 type AppHistoryRow = ReturnType<typeof AppHistoryEntry.parse>;
@@ -658,10 +671,14 @@ export class AppAutomationClient {
     if (!this.options.mutationKey)
       throw new ConfigError('App mutation verification key is unavailable', domain);
     let privateDefinition: string;
+    let revisionWire: unknown;
     try {
+      const metadata = { ...wire };
+      for (const key of sectionKeys) delete metadata[key];
       privateDefinition = factualHash(
         sectionKeys.map((key) => canonicalSection(decodeSection(detail[key]))),
       );
+      revisionWire = { metadata: canonicalAppValue(metadata), privateDefinition };
     } catch {
       throw new SchemaError('App automation wire definition cannot be compared', domain);
     }
@@ -674,13 +691,16 @@ export class AppAutomationClient {
             : [];
         })
       : [];
+    referencedBy.sort((a, b) => a.id.localeCompare(b.id));
     return {
       scene,
       enabled,
       createTime: detail.create_time,
       // Bind even hidden fields without publicly exposing an unkeyed digest of private data.
       revision: createHmac('sha256', this.options.mutationKey)
-        .update(JSON.stringify({ scene, wire, referencedBy }))
+        .update(
+          JSON.stringify({ scene: canonicalAppValue(scene), wire: revisionWire, referencedBy }),
+        )
         .digest('hex'),
       privateDefinition,
       referencedBy,

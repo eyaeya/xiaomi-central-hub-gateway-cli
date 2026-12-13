@@ -1363,6 +1363,40 @@ describe('Mi Home App workflows', () => {
     expect(request.mock.calls.some(([path]) => path.endsWith('/Edit'))).toBe(false);
   });
 
+  it('rejects cross-page room conflicts in both preview and prewrite checks', async () => {
+    const { api, request, rooms } = fakeCategory();
+    const input = {
+      name: '示例品类范围',
+      trigger: { type: 'daily', at: '07:00' },
+      actions: [{ category: { commandType: 'light-close', roomId: '1001' } }],
+    };
+    const preview = () => prepareAppScene(api, '1', 'automation', input, '1');
+    const plan = await preview();
+    const original = request.getMockImplementation();
+    if (!original) throw new Error('Missing fake implementation');
+    request.mockImplementation(async (path, body, opts) => {
+      if (path === '/v2/homeroom/gethome_merged')
+        return {
+          has_more: true,
+          max_id: 'next',
+          homelist: [{ id: 1, name: '测试家庭', uid: 1, roomlist: rooms }],
+        };
+      if (path === '/v2/homeroom/get_dev_room_page')
+        return { has_more: false, info: [{ id: 1, roomlist: [{ id: 1002, dids: ['lamp-a'] }] }] };
+      return original(path, body, opts);
+    });
+    api.devices.clearCache();
+    await expect(preview()).rejects.toThrow(/conflict/i);
+    expect(await api.devices.roomAssignmentsComplete()).toBe(false);
+    expect(await api.devices.roomAssignmentsComplete('1', ['1002'])).toBe(false);
+    expect(await api.devices.roomAssignmentsComplete('1', ['1003'])).toBe(true);
+    expect(await api.devices.roomAssignmentsComplete('2', ['1001'])).toBe(true);
+    const save = vi.fn(async () => 'snapshot');
+    await expect(applyAppScene(api, plan, plan.planId, save)).rejects.toThrow(/conflict/i);
+    expect(save).not.toHaveBeenCalled();
+    expect(request.mock.calls.some(([path]) => path.endsWith('/Edit'))).toBe(false);
+  });
+
   it('binds inferred room membership to the reviewed plan and refreshes it before submitting', async () => {
     const { api, request, rooms, devices } = fakeCategory();
     const input = {
@@ -1899,6 +1933,105 @@ describe('Mi Home App workflows', () => {
     ).toEqual([2, 1]);
   });
 
+  it('rejects changing a reviewed rename into deletion before snapshot or submission', async () => {
+    const { api, request } = fake();
+    const change = { operation: 'rename' as const, name: '新名称' };
+    const plan = await prepareAppAutomationIdentity(api, '1', '2', change);
+    Object.assign(change, { operation: 'delete' });
+    const save = vi.fn(async () => 'snapshot');
+    plan.change.operation = 'delete';
+    await expect(applyAppAutomationIdentity(api, plan, plan.planId, save)).rejects.toThrow(
+      /changed/,
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(request.mock.calls.some(([, , opts]) => opts?.mutation)).toBe(false);
+  });
+
+  it('isolates the prepared and in-flight rename from caller changes', async () => {
+    const { api } = fake();
+    const change = { operation: 'rename' as const, name: '新名称' };
+    const plan = await prepareAppAutomationIdentity(api, '1', '2', change);
+    Object.assign(change, { operation: 'delete' });
+    expect(plan.change.operation).toBe('rename');
+    const result = await applyAppAutomationIdentity(api, plan, plan.planId, async () => {
+      plan.change.operation = 'delete';
+      return 'snapshot';
+    });
+    expect(result).toMatchObject({ changed: true, name: '新名称' });
+  });
+
+  it.each(['scene_trigger', 'scene_action'])('blocks rename without %s', async (key) => {
+    const { api, details } = fake();
+    const row = details.scene_info_list[1];
+    for (const value of [undefined, null, {}, { triggers: [], actions: [] }]) {
+      row[key] = value;
+      await expect(
+        prepareAppAutomationIdentity(api, '1', '2', {
+          operation: 'rename',
+          name: '新名称',
+        }),
+      ).rejects.toThrow(/incomplete/);
+    }
+  });
+
+  it('keeps the revision stable when input key order changes device discovery order', async () => {
+    const { api, details } = fake();
+    const row = details.scene_info_list[1];
+    const extra_json = { did: 'a' };
+    const value_json = { did: 'b', siid: 1, piid: 1 };
+    const trigger = { src: 'device', key: 'prop.1.1' };
+    const plan = () => prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+    row.scene_trigger = { triggers: [{ ...trigger, extra_json, value_json }] };
+    const before = await plan();
+    row.scene_trigger = { triggers: [{ ...trigger, value_json, extra_json }] };
+    expect((await plan()).planId).toBe(before.planId);
+  });
+
+  it('ignores JSON key order in object and encoded sections but binds action order', async () => {
+    const { api, details } = fake();
+    const row = details.scene_info_list[1];
+    const plan = () => prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+    row.scene_action.actions.push({ type: 1, name: '通知' });
+    row.tags = { second: 2, first: 1 };
+    const before = await plan();
+    row.tags = { first: 1, second: 2 };
+    const trigger = JSON.parse(row.scene_trigger);
+    row.scene_trigger = JSON.stringify({ triggers: trigger.triggers, express: trigger.express });
+    expect((await plan()).planId).toBe(before.planId);
+    row.scene_action.actions.reverse();
+    expect((await plan()).planId).not.toBe(before.planId);
+  });
+
+  it('rejects a retained holiday filter when an edit requests every day', async () => {
+    const { api, details, request } = fake();
+    const row = details.scene_info_list[1];
+    row.scene_trigger = JSON.parse(row.scene_trigger);
+    row.scene_trigger.triggers[0].extra_json = { filter: 'cn_workday' };
+    const plan = await prepareAppAutomationEdit(
+      api,
+      '1',
+      '2',
+      {
+        name: row.name,
+        trigger: { type: 'daily', at: '09:00' },
+        actions: [{ sceneId: '1' }],
+      },
+      '1',
+    );
+    const original = request.getMockImplementation();
+    if (!original) throw new Error('Missing fake implementation');
+    request.mockImplementation(async (path, body, opts) => {
+      const result = await original(path, body, opts);
+      if (path.endsWith('/Edit'))
+        details.scene_info_list[1].scene_trigger.triggers[0].extra_json.filter = 'cn_workday';
+      return result;
+    });
+    await expect(applyAppScene(api, plan, plan.planId, async () => null)).rejects.toBeInstanceOf(
+      NotConfirmedError,
+    );
+    expect(request.mock.calls.filter(([path]) => path.endsWith('/Edit'))).toHaveLength(1);
+  });
+
   it('edits the existing exact automation ID, retains enable and preserves unrelated metadata', async () => {
     const { api, request, details, simple } = fake();
     const existing = details.scene_info_list[1];
@@ -1994,6 +2127,28 @@ describe('Mi Home App workflows', () => {
     });
     for (const output of [appAutomationIdentityPreview(planned), save.mock.calls, result])
       expect(JSON.stringify(output)).not.toMatch(/hiddenHouseMarker|10\.3456|45\.6789/);
+  });
+
+  it('binds the set of incoming references independently of list order', async () => {
+    const { api, simple, details } = fake();
+    for (const id of ['7', '5']) {
+      const summary = { scene_id: id, name: `引用规则 ${id}`, enable: false };
+      simple.auto_scene_info_list.push(summary);
+      details.scene_info_list.push({
+        ...summary,
+        scene_action: {
+          actions: [{ type: 3, payload_json: { scene_id: '2', enable: true, delay_time: 0 } }],
+        },
+      });
+    }
+    const review = () => prepareAppAutomationIdentity(api, '1', '2', { operation: 'delete' });
+    const before = await review();
+    expect(before.referencedBy.map((ref) => ref.id)).toEqual(['5', '7']);
+    simple.auto_scene_info_list.reverse();
+    expect((await review()).planId).toBe(before.planId);
+    simple.auto_scene_info_list.shift();
+    details.scene_info_list.pop();
+    expect((await review()).planId).not.toBe(before.planId);
   });
 
   it('keeps incoming references visible and confirms a deletion by exact absence', async () => {
