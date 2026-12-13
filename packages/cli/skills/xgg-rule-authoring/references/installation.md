@@ -4,6 +4,10 @@
 
 ## 安装（人类与 AI Agent）
 
+调用名是 `xgg-mijia-cli`，选择器标题为 **XGG-Mijia-CLI**，简述为“XGG：米家自动化全功能”。先查 `npx --yes skills list --global --json`。已有旧版 `xgg-rule-authoring` 时优先运行 `xgg update`，使用新版入口复核。若旧进程提示未识别新名称，用新版再执行一次 `xgg update`，再读已注册目录。原路径和软链接可继续使用，已有有效注册时跳过 `skills add`，避免重复安装。
+
+包内路径为兼容旧链接保留原名。新装时注册目录通常以 `xgg-mijia-cli` 结尾，核验以实际返回的 `path` 和 `agents` 为准。
+
 只访问 npm 时，全局包内的 Skill 位于：
 
 ```sh
@@ -11,14 +15,14 @@ XGG_SKILL_DIR="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
 test -r "$XGG_SKILL_DIR/SKILL.md"
 ```
 
-如果 Agent 当前可以读取本机文件，直接让它从这个 `SKILL.md` 开始，继续读取同目录下的相对引用。本次会话即可按 Skill 工作。需要跨会话自动发现时，按 Agent 的本地 Skill 安装方式注册整个 `xgg-rule-authoring` 目录，并核对当前 Agent 实际发现的路径。项目内安装用该项目的 `npm root`。
+如果 Agent 当前可以读取本机文件，直接让它从这个 `SKILL.md` 开始，继续读取同目录下的相对引用。本次会话即可按 Skill 工作。需要跨会话自动发现时，按 Agent 的本地 Skill 安装方式注册包含此文件的整个目录，并核对当前 Agent 实际发现的路径。项目内安装用该项目的 `npm root`。
 
 米家 App 自动化读包内的 `references/app-automation.md` 和 `references/app-rule-schema.md`。极客版规则读图模型和节点目录。两侧先核对用户选定的家庭与目标。
 
 xgg 的完整安装包含两部分：
 
 - `@eyaeya/xgg-cli` 提供 `xgg` 命令，并自动安装匹配版本的 `@eyaeya/xgg-core`。
-- `xgg-rule-authoring` Skill 告诉 Agent 如何扫码登录、直接操作米家设备，以及安全地设计、校验、写入和验收中枢网关规则。
+- `xgg-mijia-cli` Skill 告诉 Agent 如何扫码登录、直接操作米家设备，以及安全地设计、校验、写入和验收中枢网关规则。
 
 npm 包虽然携带 Skill 的完整离线副本，但 **`npm install` 不会把它注册到 Agent 的 Skill 调用目录**。因此，即使当前由人类安装，也应默认完成 Skill 安装，方便随后交给 Agent 使用。
 
@@ -48,7 +52,7 @@ XGG_VERSION="$(xgg --version)"
 printf 'xgg=%s\n' "$XGG_VERSION"
 npx --yes skills add \
   "$(npm root -g)/@eyaeya/xgg-cli" \
-  --skill xgg-rule-authoring --global --all --yes
+  --skill xgg-mijia-cli --global --all --yes
 
 xgg --help >/dev/null
 npx --yes skills list --global --json | node -e '
@@ -58,7 +62,7 @@ process.stdin.on("data", (chunk) => { raw += chunk; });
 process.stdin.on("end", () => {
   const expectedAgent = process.env.XGG_AGENT_NAME;
   const skills = JSON.parse(raw);
-  const skill = skills.find((item) => item.name === "xgg-rule-authoring");
+  const skill = skills.find((item) => item.name === "xgg-mijia-cli");
   const invalidTarget = !expectedAgent || expectedAgent === "AGENT_NAME";
   const missingForTarget =
     !skill ||
@@ -66,7 +70,7 @@ process.stdin.on("end", () => {
     skill.agents.length === 0 ||
     (expectedAgent !== "*" && !skill.agents.includes(expectedAgent));
   if (invalidTarget || missingForTarget) {
-    console.error(`xgg-rule-authoring is not verified for ${expectedAgent || "an explicit Agent"}`);
+    console.error(`xgg-mijia-cli is not verified for ${expectedAgent || "an explicit Agent"}`);
     process.exit(1);
   }
   console.log(
@@ -83,7 +87,7 @@ Agent 只有在以下条件全部成立后才能报告安装成功：
 1. `xgg --version` 输出有效版本，且 `xgg --help` 以 0 退出。
 2. 最后一条验证命令输出 `{"ok":true,"verifiedFor":...}`。Skill 缺失、目标仍是占位符、没有关联任何 Agent，或当前 Agent 不在 `agents` 中时，该命令必须非零退出。
 3. Agent 模式下 `verifiedFor` 与自身规范化名称一致，且 `agents` 确实包含它；人类使用 `*` 预装时，输出只能作为临时检查，实际 Agent 接手前必须按其具体名称再验一次。失败时应修复安装或明确报告阻塞，不能继续假设 Agent 已加载 Skill。
-4. 从当前 Agent 实际发现的目录打开 `SKILL.md` 和 `references/`。用 `diff -qr "$XGG_SKILL_DIR" "$AGENT_SKILL_DIR"` 对比随包副本与该目录（两个变量都指向完整的 `xgg-rule-authoring` 目录）。若当前会话未刷新，手动重新读取入口和任务参考，并检查新会话发现路径。
+4. 从当前 Agent 实际发现的目录打开 `SKILL.md` 和 `references/`。用 `diff -qr "$XGG_SKILL_DIR" "$AGENT_SKILL_DIR"` 对比随包副本与该目录（两个变量都指向完整的 `xgg-mijia-cli` 目录）。若当前会话未刷新，手动重新读取入口和任务参考，并检查新会话发现路径。
 
 如果只想安装给特定 Agent，可把 `--all` 换成 `--agent <agent-id>`；例如 `codex` 或 `claude-code`。默认推荐 `--all`，避免安装者与之后实际调用 xgg 的 Agent 不一致。
 
@@ -112,7 +116,7 @@ process.stdin.on("data", (chunk) => { raw += chunk; });
 process.stdin.on("end", () => {
   const expectedAgent = process.env.XGG_AGENT_NAME;
   const skills = JSON.parse(raw);
-  const skill = skills.find((item) => item.name === "xgg-rule-authoring");
+  const skill = skills.find((item) => item.name === "xgg-mijia-cli");
   const invalidTarget = !expectedAgent || expectedAgent === "AGENT_NAME";
   const missingForTarget =
     !skill ||
@@ -120,7 +124,7 @@ process.stdin.on("end", () => {
     skill.agents.length === 0 ||
     (expectedAgent !== "*" && !skill.agents.includes(expectedAgent));
   if (invalidTarget || missingForTarget) {
-    console.error(`xgg-rule-authoring is not verified for ${expectedAgent || "an explicit Agent"}`);
+    console.error(`xgg-mijia-cli is not verified for ${expectedAgent || "an explicit Agent"}`);
     process.exit(1);
   }
   console.log(
@@ -141,8 +145,8 @@ set -euo pipefail
 CLI_SKILL="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
 
 # 通用 Agent 目录；Claude Code 可改成：
-# AGENT_SKILL_DIR="$HOME/.claude/skills/xgg-rule-authoring"
-AGENT_SKILL_DIR="$HOME/.agents/skills/xgg-rule-authoring"
+# AGENT_SKILL_DIR="$HOME/.claude/skills/xgg-mijia-cli"
+AGENT_SKILL_DIR="$HOME/.agents/skills/xgg-mijia-cli"
 
 test -f "$CLI_SKILL/SKILL.md"
 if [ -e "$AGENT_SKILL_DIR" ] || [ -L "$AGENT_SKILL_DIR" ]; then
@@ -157,7 +161,7 @@ test -f "$AGENT_SKILL_DIR/SKILL.md"
 diff -qr "$CLI_SKILL" "$AGENT_SKILL_DIR"
 ```
 
-上面的手动命令只示范通用 `~/.agents/skills/` 与 Claude Code 的 `~/.claude/skills/`。其他 Agent 必须先确认其官方 Skill 发现目录，再把 `AGENT_SKILL_DIR` 设为那个**精确的 `xgg-rule-authoring` 目录**并递归比较；不要猜路径，也不要把新文件覆盖到已有目录中。
+上面的手动命令只示范通用 `~/.agents/skills/` 与 Claude Code 的 `~/.claude/skills/`。其他 Agent 必须先确认其官方 Skill 发现目录，再把 `AGENT_SKILL_DIR` 设为那个**精确的 `xgg-mijia-cli` 目录**并递归比较；不要猜路径，也不要把新文件覆盖到已有目录中。
 
 ## 快速开始
 

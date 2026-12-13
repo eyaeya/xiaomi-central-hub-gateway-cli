@@ -1,9 +1,9 @@
 ---
-name: xgg-rule-authoring
-description: Choose and author Xiaomi Central Hub Geek Edition or Mi Home App automations with xgg. Covers Geek Edition graphs, cards and LAN access, App automation and manual scenes, Mi Ji Bridge (米极桥), household learning, cloud device control, logging and runtime verification.
+name: xgg-mijia-cli
+description: XGG：米家自动化全功能。用于米家 App 和中枢网关极客版的规则编排、米极桥、设备控制、习惯学习与日志排障。
 ---
 
-<!-- xgg-skill-content-build: sha256-d9db5b872250dcbe6627b48238cac3a83c02abef047f4e0d3618ea5f7d8aa181 -->
+<!-- xgg-skill-content-build: sha256-1a3087a4b2d2defcbb4663dba5ecc0da405c8cbecdd2e61c8dbe177c568cdf81 -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 
@@ -29,17 +29,25 @@ description: Choose and author Xiaomi Central Hub Geek Edition or Mi Home App au
 
 ## CLI 版本与更新
 
-本指南随 xgg v3.5.2 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
+本指南随 xgg v3.5.3 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
 
 有限前台只读命令通过命令行解析后、业务查询前会自动检查，成功检查后至少间隔 24 小时，失败后至少 1 小时。daemon、登录/扫码、logout、写操作、原始 api、持续 watch/follow、help/version 与 CI 不触发。升级后立即由新 CLI 执行本次查询，旧 CLI 不先执行业务动作，新进程跳过重复更新，因此查询只执行一次。提示只写 stderr，业务 stdout/退出码来自实际执行查询的 CLI；离线等更新失败继续原查询。不要为升级主动 logout/relogin，现有 daemon 保持会话，Agent 代码在下一次正常登录时更新。
 
-源码 checkout、项目局部依赖、npx 缓存、pnpm 链接或无法确认的安装不自动覆盖；按返回指引使用原安装方式处理，不能用 sudo 或另一 prefix 伪装成原入口已升级。先核对实际 `xgg --version`。从 v3.2.1 起，已识别的 Agent Skill 安装副本随 CLI 一起更新，直接使用包内完整目录，不依赖 GitHub。符合条件的前台查询在执行前还会离线修复旧副本，不受版本检查冷却期影响。完整备份旧目录后再切换新版；如果旧副本有定制，定制内容保存在提示的备份中，不自动合并。未知来源、无发布标记、较新版本或不安全目录会保留并明确报告。自定义安装位置可用 `XGG_SKILL_DIRS` 指定完整的 `xgg-rule-authoring` 目录，多个位置用系统路径分隔符分隔。首次安装仍需按[安装指南](references/installation.md)注册 Skill，更新器不会为未安装的 Agent 新增注册。
+源码 checkout、项目局部依赖、npx 缓存、pnpm 链接或无法确认的安装不自动覆盖；按返回指引使用原安装方式处理，不能用 sudo 或另一 prefix 伪装成原入口已升级。先核对实际 `xgg --version`。从 v3.2.1 起，已识别的 Agent Skill 安装副本随 CLI 一起更新，直接使用包内完整目录，不依赖 GitHub。符合条件的前台查询在执行前还会离线修复旧副本，不受版本检查冷却期影响。完整备份旧目录后再切换新版；如果旧副本有定制，定制内容保存在提示的备份中，不自动合并。未知来源、无发布标记、较新版本或不安全目录会保留并明确报告。自定义安装位置可用 `XGG_SKILL_DIRS` 指定完整的 `xgg-mijia-cli` 或原有 `xgg-rule-authoring` 目录，多个位置用系统路径分隔符分隔。首次安装仍需按[安装指南](references/installation.md)注册 Skill，更新器不会为未安装的 Agent 新增注册。
 
 收到 Skill 已更新提示后，先重新读取提示路径的 `SKILL.md` 和当前任务所需 references，再继续后续操作；文件替换不会自动刷新已读入对话的文本。同步部分失败时，检查返回的 `skills.issues` / stderr，不把 CLI 更新成功当作全部 Skill 已更新。多副本环境以当前 Agent 实际发现的 Skill 路径为准，核对它是否已同步；不要只查看另一个全局副本。权限或路径故障修复后可重试；未知来源或无标记副本需先确认来源和使用策略，不能补造标记或反复更新来掩盖问题。3.2.0 的自动升级交接能在同次调用完成同步；旧版显式 `xgg update` 首次升到新版时，在下一次符合条件的查询或再次 `xgg update` 完成同步。
 
 ## 云端任务路由
 
 扫码登录、设备直接读写/观察、云端与网关双向联调，先读 [references/cloud-workflows.md](references/cloud-workflows.md)。已有米家授权和 live daemon 直接复用。需要新授权时，在支持 `xgg cloud login --wait` 且可实时读取 stdout 的环境保持该命令运行，再展示二维码。两步模式先异步启动返回的 `nextCommand.argv`，再展示二维码。米家授权完成后再获取中枢六位码，保留返回的 baseUrl 和所选 session 文件。不知道承载设备、DID 或地址时读 [references/gateway-discovery.md](references/gateway-discovery.md)，覆盖独立中枢、路由器、屏幕、音箱、智能存储五类候选，先定位再用同一命令发现地址并取码。中枢不要求自带蓝牙/Mesh 网关，型号清单不证明双 RPC 均已实测。只做云端操作无需读取规则卡目录。写前、写后与恢复核验用 `get/watch --source device`，auto/cache 不可冒充实时状态；设备直读失败时不得把缓存当恢复证明。极客版规则任务继续遵循下面完整编译与验收契约，不能因云端可控而省略网关 spec/日志证明。
+
+## 何时向用户询问位置
+
+先复用用户为目标家庭确认过的坐标。需要补充时把 [小米经纬度获取页](https://cnbj1.fds.api.xiaomi.com/mijia-tob/prod/ai-config/pos-v2/index.html) 的可点击链接直接发给用户，提示在目标地点打开并允许浏览器定位，若显示 `--` 可点“重新获取”。代理可能使定位偏移。用户不在目标地点时，等其提供或确认目标位置，避免取到出差地或 Agent 主机的位置。
+
+- **极客版日出、日落**需要经度和纬度。请用户按页面标签回复“经度 …，纬度 …”。按字段名填 `--longitude` 和 `--latitude`，使用十进制度，西经、南纬为负。顺序不明时先核实。跨家庭复制此类规则时复核原坐标。固定时刻定时无需定位。
+- **动态亮度和色温公式**只请用户回传纬度。固定亮度、固定色温无需定位。
+- **米家 App 日出、日落和天气触发**由 CLI 读取所选家庭位置。若缺失，提示用户在米家完善家庭位置后重新预览。无需回传经纬度或在 JSON 中添加位置。
 
 ## 灯光动态公式路由
 

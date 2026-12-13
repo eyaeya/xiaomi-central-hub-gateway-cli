@@ -2,7 +2,7 @@
 
 `@eyaeya/xgg-core` 是 `xgg` 的协议、会话、schema、资源和用例层。它面向需要在 Node.js 程序中复用米家云端设备控制与小米中枢网关极客版能力的开发者。
 
-使用 Agent 操作米家时，请让 Agent 安装 CLI 并注册随包的 `xgg-rule-authoring` Skill。
+使用 Agent 操作米家时，请让 Agent 安装 CLI 并注册随包的 `xgg-mijia-cli` Skill。
 
 ```bash
 npm install -g @eyaeya/xgg-cli
@@ -16,7 +16,7 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.5.2 发布。此版更新配套 CLI 的 Agent 操作指南。可支持米家 App 自动化原地管理、设备组成员、房间归属续页以及带角色的设备参与证据。CLI 内的 Agent Skill 同步由配套 CLI 管理。
+本包随 xgg v3.5.3 发布。配套 CLI 的 Skill 更名为 XGG-Mijia-CLI，支持识别既有注册。可支持米家 App 自动化原地管理、设备组成员、房间归属续页以及带角色的设备参与证据。CLI 内的 Agent Skill 同步由配套 CLI 管理。
 
 ## 包内容
 

@@ -2,9 +2,13 @@
 
 米家云端设备控制与小米中枢网关极客版命令行工具。安装后提供 `xgg`：直接读写米家设备，自主取码登录中枢，读取设备/规则/变量，编辑自动化规则图、管理变量与备份、学习家庭习惯，并读取规则运行日志与 trace。
 
-## v3.5.2 从本机 Skill 使用 xgg
+## v3.5.3 · XGG-Mijia-CLI
 
-请让 Agent 安装 CLI 并注册随包的完整 `xgg-rule-authoring`。全局安装后从 `$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring/SKILL.md` 进入。安装核验、云端设备、极客版规则、App 自动化、米极桥和习惯学习的命令示例都在本地 `references/` 中。
+在 Agent 里选择 **XGG-Mijia-CLI**（XGG：米家自动化全功能），调用名为 `xgg-mijia-cli`。已有注册优先执行 `xgg update` 并核对实际路径，旧目录可以原地更新。新版提供极客版日出日落和动态照明的位置获取指引。
+
+## 从本机 Skill 使用 xgg
+
+请让 Agent 安装 CLI 并注册随包的完整 `xgg-mijia-cli`。全局安装后从 `$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring/SKILL.md` 进入。安装核验、云端设备、极客版规则、App 自动化、米极桥和习惯学习的命令示例都在本地 `references/` 中。
 
 ## v3.5.1 米家 App 自动化写入确认
 
@@ -95,7 +99,7 @@ xgg cloud device watch --did <DID> --property light.on --source device
 
 ## 安装（CLI + Agent Skill）
 
-> **给正在执行本 README 的 Agent：** 不要只安装 npm 包。完整安装同时包含提供 `xgg` 命令的 CLI，以及让 Agent 知道如何安全调用它的 `xgg-rule-authoring` Skill；两者验证通过后才能报告安装成功。人类与 Agent 使用相同流程。
+> **给正在执行本 README 的 Agent：** 不要只安装 npm 包。完整安装同时包含提供 `xgg` 命令的 CLI，以及让 Agent 知道如何安全调用它的 `xgg-mijia-cli` Skill；两者验证通过后才能报告安装成功。人类与 Agent 使用相同流程。
 
 要求 Node.js 20.11 或更高版本，以及可访问的 npm registry；使用 `npx` 从已安装的 npm 包注册 Skill。先声明验收对象：Agent 必须把 `AGENT_NAME` 替换成 `skills list --json` 使用的自身规范化名称（例如 `Codex`、`Claude Code`）；人类已确定后续 Agent 时也填写其具体名称，尚未确定时才使用 `*`。`*` 只证明 Skill 已注册给当前 `skills` CLI 识别到的至少一个 Agent；实际 Agent 接手前仍须按其具体名称重跑验证。随后执行无交互全局安装：
 
@@ -113,7 +117,7 @@ XGG_VERSION="$(xgg --version)"
 printf 'xgg=%s\n' "$XGG_VERSION"
 npx --yes skills add \
   "$(npm root -g)/@eyaeya/xgg-cli" \
-  --skill xgg-rule-authoring --global --all --yes
+  --skill xgg-mijia-cli --global --all --yes
 
 xgg --help >/dev/null
 npx --yes skills list --global --json | node -e '
@@ -123,7 +127,7 @@ process.stdin.on("data", (chunk) => { raw += chunk; });
 process.stdin.on("end", () => {
   const expectedAgent = process.env.XGG_AGENT_NAME;
   const skills = JSON.parse(raw);
-  const skill = skills.find((item) => item.name === "xgg-rule-authoring");
+  const skill = skills.find((item) => item.name === "xgg-mijia-cli");
   const invalidTarget = !expectedAgent || expectedAgent === "AGENT_NAME";
   const missingForTarget =
     !skill ||
@@ -131,7 +135,7 @@ process.stdin.on("end", () => {
     skill.agents.length === 0 ||
     (expectedAgent !== "*" && !skill.agents.includes(expectedAgent));
   if (invalidTarget || missingForTarget) {
-    console.error(`xgg-rule-authoring is not verified for ${expectedAgent || "an explicit Agent"}`);
+    console.error(`xgg-mijia-cli is not verified for ${expectedAgent || "an explicit Agent"}`);
     process.exit(1);
   }
   console.log(
@@ -199,7 +203,7 @@ XGG_SKILL_DIR="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
 test -r "$XGG_SKILL_DIR/SKILL.md"
 ```
 
-如果 Agent 当前可以读取本机文件，直接让它从这个 `SKILL.md` 开始，继续读取同目录下的相对引用。本次会话即可按 Skill 工作。需要跨会话自动发现时，按 Agent 的本地 Skill 安装方式注册整个 `xgg-rule-authoring` 目录，并核对当前 Agent 实际发现的路径。项目内安装用该项目的 `npm root`。
+如果 Agent 当前可以读取本机文件，直接让它从这个 `SKILL.md` 开始，继续读取同目录下的相对引用。本次会话即可按 Skill 工作。需要跨会话自动发现时，按 Agent 的本地 Skill 安装方式注册包含此文件的整个目录，并核对当前 Agent 实际发现的路径。项目内安装用该项目的 `npm root`。
 
 米家 App 自动化读包内的 `references/app-automation.md` 和 `references/app-rule-schema.md`。极客版规则读图模型和节点目录。两侧先核对用户选定的家庭与目标。
 
@@ -338,8 +342,8 @@ Skill 正文包含可 grep 的 `xgg-skill-content-build` 标记。摘要覆盖�
 
 ```bash
 CLI_SKILL="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
-diff -qr "$CLI_SKILL" ~/.agents/skills/xgg-rule-authoring
-diff -qr "$CLI_SKILL" ~/.claude/skills/xgg-rule-authoring
+# AGENT_SKILL_DIR 取 skills list --global --json 返回的实际注册目录
+diff -qr "$CLI_SKILL" "$AGENT_SKILL_DIR"
 ```
 
 ## 注意

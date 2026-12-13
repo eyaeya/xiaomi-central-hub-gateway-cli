@@ -306,6 +306,15 @@ literal 与变量 action inputs 按 `action.in` 索引绑定；不能只比较�
 
 第二行是日出前 30 分钟，第三行是日落后 15 分钟。`props.offset` 是 signed integer minutes；`cfg.happenType/tempOffset` 只是网页编辑状态。
 
+建立极客版日出或日落卡时，若缺坐标，向用户发：“请在目标地点打开[小米经纬度获取页](https://cnbj1.fds.api.xiaomi.com/mijia-tob/prod/ai-config/pos-v2/index.html)，允许定位后按页面标签回复经度和纬度。”页面先经度后纬度。请按字段对应，避免把两个数字调换。跨家庭迁移时也要重新核对。以下例子在获得写入确认后向停用草案加入日落前 15 分钟的触发节点。
+
+```bash
+xgg rule node add --rule-id "$RULE_ID" --type alarmClock --id nSunset \
+  --sunset --longitude "$LONGITUDE" --latitude "$LATITUDE" --offset-min -15
+```
+
+日出改用 `--sunrise`。坐标可能出现在图和导出文件中，按家庭私有资料保存。固定时刻 `--at` 无需坐标。
+
 为保证 raw JSON 重新打开后不漂移，UI marker 必须与 offset 同步：`0 → happenType:"now",tempOffset:0`，负数 → `"before",abs(offset)`，正数 → `"after",abs(offset)`；typed shortcut 会自动生成。
 
 时长节点同时保存 UI 与 runtime：
