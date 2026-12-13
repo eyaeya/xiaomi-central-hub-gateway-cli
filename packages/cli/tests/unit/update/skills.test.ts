@@ -3,9 +3,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type SkillFileSystem, syncInstalledSkills } from '../../../src/update/skills.js';
 
-const NAME = 'xgg-rule-authoring';
+const NAME = 'xgg-mijia-cli';
+const LEGACY = 'xgg-rule-authoring';
 const ROOT = '/prefix/lib/node_modules/@eyaeya/xgg-cli';
-const SOURCE = `${ROOT}/skills/${NAME}`;
+const SOURCE = `${ROOT}/skills/${LEGACY}`;
 const HOME = '/user';
 const TARGET = `${HOME}/.agents/skills/${NAME}`;
 
@@ -130,9 +131,13 @@ class MemoryFs implements SkillFileSystem {
   }
 }
 
-function fixture(version: string, extras: Record<string, string> = {}): Record<string, string> {
+function fixture(
+  version: string,
+  extras: Record<string, string> = {},
+  name = NAME,
+): Record<string, string> {
   const files = {
-    'SKILL.md': `---\nname: ${NAME}\ndescription: Test\n---\n\n本指南随 xgg v${version} 发布。\n`,
+    'SKILL.md': `---\nname: ${name}\ndescription: Test\n---\n\n本指南随 xgg v${version} 发布。\n`,
     'references/guide.md': `Guide ${version}\n`,
     ...extras,
   };
@@ -172,6 +177,26 @@ function harness() {
 }
 
 describe('installed Agent Skill synchronization', () => {
+  it('upgrades the old name in place and preserves the linked registration across retries', async () => {
+    const h = harness();
+    const oldPath = join(dirname(TARGET), LEGACY);
+    put(h.io, oldPath, fixture('3.2.0', {}, LEGACY));
+    const alias = join(HOME, '.claude/skills', LEGACY);
+    h.io.add(dirname(alias));
+    h.io.links.set(alias, oldPath);
+    const result = await h.run();
+    expect(result).toMatchObject({
+      status: 'updated',
+      updatedPaths: [oldPath],
+      backups: [{ path: oldPath, customized: false }],
+      issues: [],
+    });
+    expect(h.io.snapshot(oldPath)).toEqual(h.io.snapshot(SOURCE));
+    expect(h.io.links.get(alias)).toBe(oldPath);
+    expect(h.io.files.has(TARGET)).toBe(false);
+    expect(await h.run()).toMatchObject({ status: 'current', updatedPaths: [] });
+  });
+
   it('does not create registrations when the Skill has never been installed', async () => {
     const h = harness();
     expect(await h.run()).toMatchObject({ status: 'not-installed', updatedPaths: [], issues: [] });
@@ -230,8 +255,10 @@ describe('installed Agent Skill synchronization', () => {
         env: kind === 'explicit' ? { XGG_SKILL_DIRS: root } : {},
       });
       expect(result.status).toBe('partial');
-      expect(result.issues).toHaveLength(1);
-      expect(result.issues[0]?.path).toBe(`${root}/${NAME}`);
+      expect(result.issues.map((issue) => issue.path)).toEqual([
+        join(root, NAME),
+        join(root, LEGACY),
+      ]);
     },
   );
 
@@ -252,8 +279,10 @@ describe('installed Agent Skill synchronization', () => {
     h.io.failLstat = (path) => path.startsWith(`${root}/`);
     const result = await h.run();
     expect(result.status).toBe('partial');
-    expect(result.issues).toHaveLength(1);
-    expect(result.issues[0]?.path).toBe(`${root}/${NAME}`);
+    expect(result.issues.map((issue) => issue.path)).toEqual([
+      join(root, NAME),
+      join(root, LEGACY),
+    ]);
   });
 
   it('replaces the complete old tree offline and retains an exact backup outside skills', async () => {
@@ -392,7 +421,7 @@ describe('installed Agent Skill synchronization', () => {
 
   it('refuses a bundled tree whose ancestor link leads outside the installed package', async () => {
     const h = harness();
-    put(h.io, `/external/${NAME}`, fixture('3.2.1'));
+    put(h.io, join('/external', LEGACY), fixture('3.2.1'));
     h.io.links.set(`${ROOT}/skills`, '/external');
     const result = await h.run();
     expect(result.issues[0]?.reason).toContain('contained');

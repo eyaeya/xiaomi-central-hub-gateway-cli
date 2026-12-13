@@ -132,7 +132,7 @@ test('Skill routes automation by target before teaching either authoring flow', 
 test('the homepage leads with a copyable request and delegates registration to the installed Skill', async () => {
   const homepage = await readFile(path.join(repositoryRoot, 'README.md'), 'utf8');
   const [intro, setup] = homepage.split('## 安装（人类与 AI Agent）');
-  assert.match(intro, /```text\n[^`]*@eyaeya\/xgg-cli[^`]*xgg-rule-authoring/);
+  assert.match(intro, /```text\n[^`]*@eyaeya\/xgg-cli[^`]*xgg-mijia-cli/);
   assert.doesNotMatch(intro, /```(?:sh|bash)/);
   assert.ok(setup.includes('npm install -g @eyaeya/xgg-cli@latest'));
   assert.ok(setup.includes('skills/xgg-rule-authoring/references/installation.md'));
@@ -174,7 +174,7 @@ test('Skill and npm README require one complete CLI plus Skill installation flow
     '$(npm root -g)/@eyaeya/xgg-cli',
     '--global --all',
     'npx --yes skills list --global --json',
-    'skills.find((item) => item.name === "xgg-rule-authoring")',
+    'skills.find((item) => item.name === "xgg-mijia-cli")',
     'const expectedAgent = process.env.XGG_AGENT_NAME',
     'expectedAgent === "AGENT_NAME"',
     '!skill.agents.includes(expectedAgent)',
@@ -368,9 +368,7 @@ test('habit-learning reference reason codes exactly match the Core planning sche
 
 test('Skill and npm README verification snippets fail closed for placeholders and the wrong Agent', async () => {
   const readmePaths = [installGuide, path.join(repositoryRoot, 'packages', 'cli', 'README.md')];
-  const inventory = JSON.stringify([
-    { name: 'xgg-rule-authoring', agents: ['Codex', 'Claude Code'] },
-  ]);
+  const inventory = JSON.stringify([{ name: 'xgg-mijia-cli', agents: ['Codex', 'Claude Code'] }]);
 
   for (const readmePath of readmePaths) {
     const content = await readFile(readmePath, 'utf8');

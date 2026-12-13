@@ -10,7 +10,7 @@
 
 ```text
 请帮我安装 xgg，项目地址是 https://github.com/eyaeya/xiaomi-central-hub-gateway-cli
-用 npm 安装 @eyaeya/xgg-cli，注册随包的 xgg-rule-authoring Skill，
+用 npm 安装 @eyaeya/xgg-cli，注册随包的 xgg-mijia-cli Skill，
 确认你能读到完整 Skill 并运行 xgg。安装好后带我用米家 App 扫码登录，
 列出家庭让我选择。修改设备或自动化前，先给我看方案，等我确认。
 ```
@@ -66,7 +66,7 @@ XGG_SKILL_DIR="$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring"
 cat "$XGG_SKILL_DIR/references/installation.md"
 ```
 
-按[安装指南](skills/xgg-rule-authoring/references/installation.md)注册整个目录，核对当前 Agent 名称、实际发现路径和 CLI 版本。以后从已安装的 [SKILL.md](skills/xgg-rule-authoring/SKILL.md) 进入，命令示例、JSON 和验收步骤都在同目录的 `references/`。
+选择器中查找 **XGG-Mijia-CLI**（XGG：米家自动化全功能）。已安装旧版时，先更新并核验现有注册。首次安装按[安装指南](skills/xgg-rule-authoring/references/installation.md)注册整个目录，核对当前 Agent 名称、实际发现路径和 CLI 版本。以后从已安装的 [SKILL.md](skills/xgg-rule-authoring/SKILL.md) 进入，命令示例、JSON 和验收步骤都在同目录的 `references/`。
 
 ### 检查与升级
 

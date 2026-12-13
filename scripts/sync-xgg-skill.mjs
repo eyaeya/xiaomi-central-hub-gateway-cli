@@ -21,8 +21,10 @@ const defaultPackageTargetDir = path.join(
 
 async function validateSkillRoot(root, label, { mustExist }) {
   const resolved = path.resolve(root);
-  if (path.basename(resolved) !== 'xgg-rule-authoring') {
-    throw new Error(`${label} must end in an exact xgg-rule-authoring directory`);
+  if (!['xgg-rule-authoring', 'xgg-mijia-cli'].includes(path.basename(resolved))) {
+    throw new Error(
+      `${label} must end in an exact xgg-rule-authoring directory or xgg-mijia-cli directory`,
+    );
   }
   try {
     const info = await lstat(resolved);
@@ -237,7 +239,7 @@ function usage() {
     '',
     'The repository Skill is canonical. The package mirror is always checked or updated.',
     'An installed Skill is touched only when --installed-target is supplied explicitly.',
-    'Every target must end in an exact xgg-rule-authoring directory.',
+    'Every target must end in an exact xgg-rule-authoring directory or xgg-mijia-cli directory.',
   ].join('\n');
 }
 
@@ -277,7 +279,7 @@ if (invokedPath === import.meta.url) {
         options.mode === 'write'
           ? await writeSkillSync({ installedTargetDir: options.installedTargetDir })
           : await checkSkillSync({ installedTargetDir: options.installedTargetDir });
-      process.stdout.write(`xgg-rule-authoring Skill ${options.mode} ok: sha256-${digest}\n`);
+      process.stdout.write(`xgg-mijia-cli Skill ${options.mode} ok: sha256-${digest}\n`);
     }
   } catch (error) {
     process.stderr.write(

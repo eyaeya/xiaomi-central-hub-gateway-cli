@@ -67,6 +67,14 @@ test('published and repository xgg-rule-authoring Skill directories are byte-ide
   }
 });
 
+test('the packaged Skill exposes the callable name and Chinese picker metadata', async () => {
+  const entry = await readFile(path.join(publishedDir, 'SKILL.md'), 'utf8');
+  assert.match(entry, /^---\nname: xgg-mijia-cli\ndescription: XGG：米家自动化全功能/);
+  const metadata = await readFile(path.join(publishedDir, 'agents/openai.yaml'), 'utf8');
+  assert.match(metadata, /^ {2}display_name: "XGG-Mijia-CLI"$/m);
+  assert.match(metadata, /^ {2}short_description: "XGG：米家自动化全功能"$/m);
+});
+
 test('daily queries inherit user settings without teaching agents an opt-out prefix', async () => {
   const skill = await readFile(path.join(publishedDir, 'SKILL.md'), 'utf8');
   assert.match(skill, /日常查询.*自动升级.*自动同步/);

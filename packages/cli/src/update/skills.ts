@@ -4,7 +4,10 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const NAME = 'xgg-rule-authoring';
+// Keep the package path stable for registrations linked directly into the CLI.
+const BUNDLED_DIR = 'xgg-rule-authoring';
+const SKILL_NAME = 'xgg-mijia-cli';
+const REGISTRATION_DIRS = [SKILL_NAME, BUNDLED_DIR];
 const MARKER = /^<!-- xgg-skill-content-build: sha256-([0-9a-f]{64}) -->\r?$/gm;
 const MARKER_LINE = /^<!-- xgg-skill-content-build: sha256-[0-9a-f]{64} -->\r?\n?/gm;
 const ownRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -172,7 +175,8 @@ async function readTree(io: SkillFileSystem, root: string): Promise<Tree> {
   const skill = files.get('SKILL.md')?.toString('utf8') ?? '';
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(skill)?.[1] ?? '';
   const markers = [...skill.matchAll(MARKER)];
-  if (!/^name:\s*xgg-rule-authoring\s*$/m.test(frontmatter) || markers.length !== 1) {
+  const identity = /^name:[ \t]*([^\r\n]+)$/m.exec(frontmatter)?.[1]?.trim();
+  if (!identity || !REGISTRATION_DIRS.includes(identity) || markers.length !== 1) {
     throw new SkillProblem(
       'Unrecognized Skill identity or missing published build marker; preserved.',
     );
@@ -202,7 +206,9 @@ async function discoveredPaths(
   issues: SkillSyncResult['issues'],
 ): Promise<string[]> {
   const paths = new Set<string>();
-  const addRoot = (root: string) => paths.add(join(root, NAME));
+  const addRoot = (root: string) => {
+    for (const name of REGISTRATION_DIRS) paths.add(join(root, name));
+  };
   const config = env.XDG_CONFIG_HOME?.trim() || join(home, '.config');
   for (const root of [
     join(home, '.agents/skills'),
@@ -231,7 +237,8 @@ async function discoveredPaths(
   for (const raw of (env.XGG_SKILL_DIRS ?? '').split(delimiter)) {
     if (!raw.trim()) continue;
     const target = resolve(raw.trim());
-    paths.add(basename(target) === NAME ? target : join(target, NAME));
+    if (REGISTRATION_DIRS.includes(basename(target))) paths.add(target);
+    else addRoot(target);
   }
   // Bounded directory-name discovery supports other Agent installations without
   // crawling private files or assuming that installing a CLI registers a Skill.
@@ -529,7 +536,7 @@ export async function syncInstalledSkills(
 ): Promise<SkillSyncResult> {
   const io = options.fs ?? realFs;
   const packageRoot = resolve(options.packageRoot ?? ownRoot);
-  const sourcePath = join(packageRoot, 'skills', NAME);
+  const sourcePath = join(packageRoot, 'skills', BUNDLED_DIR);
   const result: SkillSyncResult = {
     status: 'not-installed',
     digest: '',
@@ -541,7 +548,7 @@ export async function syncInstalledSkills(
   let realPackage: string;
   try {
     realPackage = await io.realpath(packageRoot);
-    if ((await io.realpath(sourcePath)) !== join(realPackage, 'skills', NAME)) {
+    if ((await io.realpath(sourcePath)) !== join(realPackage, 'skills', BUNDLED_DIR)) {
       throw new SkillProblem('Bundled Skill must be contained in the installed CLI package.');
     }
     source = await readTree(io, sourcePath);
@@ -611,9 +618,9 @@ export async function syncInstalledSkills(
       seen.add(target);
       // A registration linked directly to the validated bundle already follows
       // package activation. Preserve it without creating external copies/locks.
-      if (resolved.present && target === join(realPackage, 'skills', NAME)) continue;
+      if (resolved.present && target === join(realPackage, 'skills', BUNDLED_DIR)) continue;
       if (
-        basename(target) !== NAME ||
+        !REGISTRATION_DIRS.includes(basename(target)) ||
         overlap(realPackage, target) ||
         overlap(target, realPackage)
       ) {
