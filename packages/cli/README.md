@@ -2,6 +2,10 @@
 
 米家云端设备控制与小米中枢网关极客版命令行工具。安装后提供 `xgg`：直接读写米家设备，自主取码登录中枢，读取设备/规则/变量，编辑自动化规则图、管理变量与备份、学习家庭习惯，并读取规则运行日志与 trace。
 
+## v3.5.2 从本机 Skill 使用 xgg
+
+请让 Agent 安装 CLI 并注册随包的完整 `xgg-rule-authoring`。全局安装后从 `$(npm root -g)/@eyaeya/xgg-cli/skills/xgg-rule-authoring/SKILL.md` 进入。安装核验、云端设备、极客版规则、App 自动化、米极桥和习惯学习的命令示例都在本地 `references/` 中。
+
 ## v3.5.1 米家 App 自动化写入确认
 
 改名和删除分别绑定用户确认的操作。改名检查触发与动作是否完整，编辑会核对已移除的节假日限制。房间归属冲突时暂停相关品类写入。仅 JSON 键序变化时计划 ID 保持稳定。
@@ -139,7 +143,7 @@ process.stdin.on("end", () => {
 
 `@eyaeya/xgg-cli` 会自动安装匹配版本的 `@eyaeya/xgg-core`，不需要单独安装 Core。npm 包也携带完整 Skill，但 `npm install` 只会把它放进包目录，不会注册到 Agent 的 Skill 调用目录；上面的 `skills add` 会从已安装的 npm 包读取并注册给受支持的 Agent。
 
-最后的验证会在 Skill 缺失、目标仍是占位符、没有关联任何 Agent，或指定 Agent 不在 `agents` 中时非零退出；只有通过时才输出 `{"ok":true,"verifiedFor":...}`。缺失时不能继续假设 Skill 已加载。如果只安装给特定 Agent，可把 `--all` 换成 `--skill xgg-rule-authoring --agent <agent-id> --yes`。
+最后的验证会在 Skill 缺失、目标仍是占位符、没有关联任何 Agent，或指定 Agent 不在 `agents` 中时非零退出；只有通过时才输出 `{"ok":true,"verifiedFor":...}`。缺失时不能继续假设 Skill 已加载。如果只安装给特定 Agent，可把 `--all` 换成 `--agent <agent-id>`。
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 

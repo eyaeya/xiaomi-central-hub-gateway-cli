@@ -49,6 +49,17 @@ xgg learn clarify --help
 xgg learn profile --help
 ```
 
+先用 `xgg learn plan --include-context --pretty` 核对设备和房间 ID。下面示例观察一天，排除一个房间和一台设备。仅在同意采集额外环境信息时使用 `--include-context`。将 `--exclude-room <room-id...>`、`--exclude-device <did...>` 和上下文选项在规划与首次创建中保持一致。向用户说明覆盖、排除与持续时间，获准后才执行第二条。
+
+```bash
+xgg learn plan --include-context --exclude-room "$ROOM_ID" --exclude-device "$DID" --pretty
+xgg learn start --study-dir "$STUDY_DIR" --duration-days 1 \
+  --include-context --exclude-room "$ROOM_ID" --exclude-device "$DID" \
+  --baseline-quiet-ms 2000 --baseline-hard-cap-ms 60000 --debounce-ms 5000
+```
+
+`STUDY_DIR` 使用选定的私有目录。先核对返回的停用图和计划，只有用户批准启用后，才按下方 `ready-disabled` 步骤带回 `planId`。持续采集期间确认图语义漂移时，检查 gap 持久化和 fail-safe 停用并 readback 的结果。
+
 第一次使用某个子命令前运行 `xgg learn <subcommand> --help`，不要凭旧会话或历史版本猜 flags。各命令的稳定边界如下：
 
 - `plan` 只读 inventory/spec，返回纳入、排除和唯一单图计划；它不创建 study、变量或规则。

@@ -205,3 +205,43 @@ xgg rule device replacements --rule-id <rid> --node-id <nid> \
 6. property notify 是否可用；若不可用，哪个 event 驱动 `deviceGet`？
 7. 写入变量的 type/scope/id 是否已存在并匹配？
 8. 写后是否执行 `validate --spec-aware`、strict lint、readback，并在授权触发后检查日志/动作结果？
+
+### 按设备规格填写过滤条件与动作输入
+
+以下是独立示例。用目标 spec 的属性、事件参数和动作入参替换示例值，在授权的停用规则中逐项使用。
+
+```bash
+# 设备属性的整数集合；事件参数的集合与 between 范围
+xgg rule node add --rule-id <rule-id> --type deviceGet \
+  --device-did <did> --device-property mode --property-include 1,2,3
+xgg rule node add --rule-id <rule-id> --type deviceInput \
+  --device-did <did> --device-event <event> \
+  --event-filter-include 2=1,2,3 --event-filter-between 3=18.5,26.5
+
+# string 属性值不用数值 threshold；preload 与 simplified 都可显式往返
+xgg rule node add --rule-id <rule-id> --type deviceInput \
+  --device-did <did> --device-property mode --op eq --property-value open \
+  --preload --simplified true
+```
+
+```bash
+xgg rule node add --rule-id <rule-id> --type deviceOutput \
+  --device-did <did> --device-action <action> \
+  --params '{"level":4,"enabled":true,"label":"hello","volume":{"$var":"global.targetVolume"}}'
+```
+
+### 替换属性卡示例
+
+```bash
+xgg rule device replacements --rule-id <rule-id> --node-id <node-id> --pretty
+xgg rule device replacements --rule-id <rule-id> --node-id <node-id> \
+  --target-did <did> --target-siid <siid> --target-piid <piid> --pretty
+xgg rule device replace --rule-id <rule-id> --node-id <node-id> \
+  --target-did <did> --target-siid <siid> --target-piid <piid> --pretty
+xgg rule device replace --rule-id <rule-id> --node-id <node-id> \
+  --target-did <did> --target-siid <siid> --target-piid <piid> \
+  --apply --confirm-target-did <did> \
+  --snapshots-dir "$PWD/snapshots"
+```
+
+先列候选和预览，向用户确认目标与影响后才执行最后一条。读回规则，复查连线与设备映射，再按授权验证运行效果。

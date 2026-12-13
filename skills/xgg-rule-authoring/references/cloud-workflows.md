@@ -4,15 +4,7 @@
 
 ## 先确认使用的 CLI
 
-先检查 `xgg cloud --help`。旧版全局 CLI 可能没有云端能力，不能仅凭版本号判断它包含本次开发改动，也不要为使用新云端功能覆盖或降级另一套较新的规则 CLI。
-
-在采用 `@xgg/cli` 源码 workspace 的开发仓库，将本文 `xgg` 替换为 `pnpm --filter @xgg/cli dev`，例如：
-
-```bash
-pnpm --filter @xgg/cli dev cloud --help
-```
-
-发布工作区先构建，再用 `node packages/cli/dist/cli.js cloud --help`。需要混用不同构建时，分别记录云端和规则命令的实际入口，勿将新 Skill 的参数传给不支持它们的旧 CLI；以对应入口 `--help` 核对。
+直接使用已安装的 `xgg`。先查 `xgg cloud --help` 和 `xgg cloud status`。旧版本缺少命令时按 [安装与修复](installation.md) 核对命令路径和当前 Agent 的 Skill。只做云端任务时，扫码授权后跳到设备查询，无需登录网关。
 
 ## 登录：先云端扫码，再自主建立网关会话
 
@@ -31,7 +23,7 @@ pnpm --filter @xgg/cli dev cloud --help
 
 5. 六位码由命令在内存取出并传入网关登录，Agent 不打印、不保存、不手工拼入命令行。云端发现/取码确实不支持、目标无法确定，或用户选择手动登录时，按 [gateway-discovery.md](gateway-discovery.md) 一次问齐缺失的完整极客 URL（或 LAN IP 加端口）与新六位码，执行 `xgg login --code <CODE> --base-url <BASE_URL>`；自定义会话文件时对手动 login 显式传 `--session-file`，并在状态验证后再恢复原只读操作。云端授权失效走扫码；账号/共享权限不足先核对账号、家庭及设备权限，不等同型号不支持，不反复扫码；网络不可达先排连接，不反复索码。
 
-云端 exit 3 的 `error.details.domain=cloud` 应走扫码；不能向用户索取网关码修复云端授权。网关 exit 3 优先走云端引导。授权可续用但不保证永久有效。`cloud logout` 与网关 `logout` 各自独立，多步任务结束不需要为了“清理”强制登出可复用会话。
+云端 exit 3 的 `error.details.domain=cloud` 应走扫码；不能向用户索取网关码修复云端授权。网关 exit 3 优先走云端引导。授权可续用但不保证永久有效。`xgg cloud logout` 与网关 `xgg logout` 各自独立，多步任务结束不需要为了“清理”强制登出可复用会话。
 
 ## 查询、直接控制与观察
 
@@ -45,6 +37,34 @@ xgg cloud device watch --did <DID> --property <SERVICE.PROPERTY> --source device
 ```
 
 同名设备使用精确 DID 或家庭限定；property/action 的 service、索引、access、类型与值域来自该设备 spec。云端 spec 用于云端操作；规则卡仍必须核对网关 `device spec`，不能拿云端在线/可读证明网关支持 push 或本地路由。
+
+### 多属性、规格、耗材与统计
+
+```bash
+xgg cloud device get --home-id "$HOME_ID" --did "$DID" \
+  --properties 'light.on,light.brightness' --source device
+xgg cloud spec --type "$URN"
+xgg cloud consumable list --home-id "$HOME_ID"
+xgg cloud statistics --did "$DID" --key "$KEY" --data-type "$TYPE" \
+  --start "$START_S" --end "$END_S" --limit 20
+```
+
+多属性读取时逐项核对结果。已知完整 MIoT URN 时可免登录查询公开规格。耗材按家庭列出。统计使用已核实的设备统计键和数据类型（如 `stat_day_v3`），起止时间按用户时区换算为 Unix **秒**，报告查询范围与返回条数。缺失记录不能当作零用量。
+
+### 动作与音箱
+
+先从所选家庭设备清单确定 DID，说明影响并得到执行授权。`SNAPSHOTS_DIR` 指向本次任务的私有快照目录。按请求选择一条执行。
+
+```bash
+xgg cloud device action --home-id "$HOME_ID" --did "$DID" \
+  --action "$ACTION" --inputs "$INPUTS_JSON" --snapshots-dir "$SNAPSHOTS_DIR"
+xgg cloud speaker run --home-id "$HOME_ID" --did "$DID" \
+  --text "$INSTRUCTION" --snapshots-dir "$SNAPSHOTS_DIR"
+xgg cloud speaker play --home-id "$HOME_ID" --did "$DID" \
+  --text "$TEXT" --snapshots-dir "$SNAPSHOTS_DIR"
+```
+
+`ACTION` 来自该设备规格，`INPUTS_JSON` 是按 `action.in` 顺序且类型匹配的 JSON 数组，无参数用 `[]`。`run` 下达语音指令，可能控制其他设备，默认静默，允许语音回应才加 `--no-quiet`。`play` 朗读文本。快照记录操作，无法撤销已发出的声音或动作。用设备直读、日志或用户听到的结果验收。结果未知时先核对，避免重复执行。
 
 ### 数据来源决定读数能证明什么
 

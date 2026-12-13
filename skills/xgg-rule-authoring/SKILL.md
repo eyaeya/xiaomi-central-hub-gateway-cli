@@ -3,11 +3,13 @@ name: xgg-rule-authoring
 description: Choose and author Xiaomi Central Hub Geek Edition or Mi Home App automations with xgg. Covers Geek Edition graphs, cards and LAN access, App automation and manual scenes, Mi Ji Bridge (米极桥), household learning, cloud device control, logging and runtime verification.
 ---
 
-<!-- xgg-skill-content-build: sha256-c02e1bf6645ccb3e6c71ad6ef42097361de39a3578f07a3ef8d7f506492b5e49 -->
+<!-- xgg-skill-content-build: sha256-d9db5b872250dcbe6627b48238cac3a83c02abef047f4e0d3618ea5f7d8aa181 -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 
 **日常查询直接运行 `xgg`，保留 CLI 自动升级和 Skill 自动同步。** 例如查询家庭时直接用 `xgg cloud home list`。只读指查询设备与规则，更新由 CLI 自行管理。命令前缀、公共封装和子进程都应继承用户环境，禁止 Agent 自行关闭更新或模拟 CI。只有用户明确要求或已有环境策略限定版本时，才按其范围执行，并说明对自动升级和 Skill 同步的影响。
+
+从本机 Skill 目录打开下列相对路径，按任务读取命令示例和验收步骤。安装、换 Agent 或找不到命令时，按 [安装与注册](references/installation.md) 核验当前 Agent。普通任务直接用本机 `xgg`，参数以对应子命令的 `--help` 为准。
 
 ## 先选自动化执行侧
 
@@ -15,19 +17,23 @@ description: Choose and author Xiaomi Central Hub Geek Edition or Mi Home App au
 
 | 任务 | Agent 入口 |
 | --- | --- |
-| **极客版自动化** | 按 [同家庭网关定位与登录](references/gateway-discovery.md) 核对会话和设备，再进入 [极客版规则图流程](#极客版编排目标)。 |
+| **极客版自动化** | 按 [同家庭网关定位与登录](references/gateway-discovery.md) 核对会话和设备，再进入 [极客版规则图流程](#极客版编排目标)。[每日定时模板与按键示例](references/operations.md#创建修改与原子写入)。 |
 | **App 自动化或手动场景** | 读 [能力与操作流程](references/app-automation.md) 和 [JSON 语法及示例](references/app-rule-schema.md)。使用同家庭的米家授权与实时卡片。 |
 | **App 与极客版配合** | 读 [米极桥](references/miji-bridge.md)。从同家庭设备清单对照开始，确认缺少哪段触发或动作，再规划一个信号方向。 |
 | **已有规则排障、App 画像** | 先查规则来源。来源不明用 [跨侧排障](references/app-automation.md#读取与排障)，采集历史用 [App 画像](references/app-automation.md#app-画像)。 |
 | **局域网中枢 IP** | 用 [局域网发现与登录](references/gateway-discovery.md#云端地址不可用时从已知直连网段发现)。已确认直连网段时可运行 `xgg cloud gateway discover --lan-cidr "$LAN_CIDR"`。 |
+| **设备、耗材、统计、音箱** | [云端查询、设备控制与观察](references/cloud-workflows.md)。先选家庭和设备，操作后核对实际结果。 |
+| **动态照明** | [亮度、色温公式](references/lighting-formulas.md)。按设备规格核对范围和步长。 |
+| **极客版维护与迁移** | [变量、日志、导入导出与备份](references/operations.md)，[设备替换](references/device-semantics.md#替换属性卡示例)。 |
+| **新家庭习惯学习** | 经用户同意再按 [网关观察与恢复](references/habit-learning.md) 采集。仅使用 App 时走 [App 画像](references/app-automation.md#app-画像)。 |
 
 ## CLI 版本与更新
 
-本指南随 xgg v3.5.1 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
+本指南随 xgg v3.5.2 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
 
 有限前台只读命令通过命令行解析后、业务查询前会自动检查，成功检查后至少间隔 24 小时，失败后至少 1 小时。daemon、登录/扫码、logout、写操作、原始 api、持续 watch/follow、help/version 与 CI 不触发。升级后立即由新 CLI 执行本次查询，旧 CLI 不先执行业务动作，新进程跳过重复更新，因此查询只执行一次。提示只写 stderr，业务 stdout/退出码来自实际执行查询的 CLI；离线等更新失败继续原查询。不要为升级主动 logout/relogin，现有 daemon 保持会话，Agent 代码在下一次正常登录时更新。
 
-源码 checkout、项目局部依赖、npx 缓存、pnpm 链接或无法确认的安装不自动覆盖；按返回指引使用原安装方式处理，不能用 sudo 或另一 prefix 伪装成原入口已升级。先核对实际 `xgg --version`。从 v3.2.1 起，已识别的 Agent Skill 安装副本随 CLI 一起更新，直接使用包内完整目录，不依赖 GitHub。符合条件的前台查询在执行前还会离线修复旧副本，不受版本检查冷却期影响。完整备份旧目录后再切换新版；如果旧副本有定制，定制内容保存在提示的备份中，不自动合并。未知来源、无发布标记、较新版本或不安全目录会保留并明确报告。自定义安装位置可用 `XGG_SKILL_DIRS` 指定完整的 `xgg-rule-authoring` 目录，多个位置用系统路径分隔符分隔。首次安装仍需按 README 注册 Skill，更新器不会为未安装的 Agent 新增注册。
+源码 checkout、项目局部依赖、npx 缓存、pnpm 链接或无法确认的安装不自动覆盖；按返回指引使用原安装方式处理，不能用 sudo 或另一 prefix 伪装成原入口已升级。先核对实际 `xgg --version`。从 v3.2.1 起，已识别的 Agent Skill 安装副本随 CLI 一起更新，直接使用包内完整目录，不依赖 GitHub。符合条件的前台查询在执行前还会离线修复旧副本，不受版本检查冷却期影响。完整备份旧目录后再切换新版；如果旧副本有定制，定制内容保存在提示的备份中，不自动合并。未知来源、无发布标记、较新版本或不安全目录会保留并明确报告。自定义安装位置可用 `XGG_SKILL_DIRS` 指定完整的 `xgg-rule-authoring` 目录，多个位置用系统路径分隔符分隔。首次安装仍需按[安装指南](references/installation.md)注册 Skill，更新器不会为未安装的 Agent 新增注册。
 
 收到 Skill 已更新提示后，先重新读取提示路径的 `SKILL.md` 和当前任务所需 references，再继续后续操作；文件替换不会自动刷新已读入对话的文本。同步部分失败时，检查返回的 `skills.issues` / stderr，不把 CLI 更新成功当作全部 Skill 已更新。多副本环境以当前 Agent 实际发现的 Skill 路径为准，核对它是否已同步；不要只查看另一个全局副本。权限或路径故障修复后可重试；未知来源或无标记副本需先确认来源和使用策略，不能补造标记或反复更新来掩盖问题。3.2.0 的自动升级交接能在同次调用完成同步；旧版显式 `xgg update` 首次升到新版时，在下一次符合条件的查询或再次 `xgg update` 完成同步。
 
@@ -171,7 +177,7 @@ raw 必须来自默认 JSON `rule view`/export，不能来自 pretty 或任何�
 
 CLI 的普通 edge endpoint 是 `node:pin`。若旧 node ID 自身含 `:`，必须改用四个无损参数 `--from-node-id/--from-pin/--to-node-id/--to-pin`；当前 export/import 会自动采用这种结构化重放，不能靠第一个冒号猜边界。
 
-导出/重放必须先落盘审阅。npm 尚未同步时先构建当前 checkout，并用 `XGG_NODE_ENTRY=<绝对 dist/cli.js>`（可配独立 `NODE_BIN`）让生成脚本以 Bash argv array 执行源码，不能把多词命令塞进 `XGG`。replay 先只读断言全部可发现的 modeled `global` 依赖存在且类型为 `number|string`，再预检已捕获的本地变量，之后才允许首笔变量/规则写入；global 从不创建、改值或改名。旧 JSON 若含未声明或无 `expectedType` 的可发现 global 引用会在渲染前 fail closed。opaque `--cfg` 不会被解析，其内部 local/global 引用既不在 preflight 证明内也不能安全改写；same-ID 保真重放须独立审阅并另行证明，clone 会拒绝。预检不是跨命令事务，执行期间仍须隔离其他 writer。完整命令与 clone/same-ID 顺序见 [operations.md](references/operations.md)。
+导出/重放必须先落盘审阅。预检与重放使用同一已安装的 `xgg`，`XGG` 只接受单个可执行文件路径。replay 先只读断言全部可发现的 modeled `global` 依赖存在且类型为 `number|string`，再预检已捕获的本地变量，之后才允许首笔变量/规则写入；global 从不创建、改值或改名。旧 JSON 若含未声明或无 `expectedType` 的可发现 global 引用会在渲染前 fail closed。opaque `--cfg` 不会被解析，其内部 local/global 引用既不在 preflight 证明内也不能安全改写；same-ID 保真重放须独立审阅并另行证明，clone 会拒绝。预检不是跨命令事务，执行期间仍须隔离其他 writer。完整命令与 clone/same-ID 顺序见 [operations.md](references/operations.md)。
 
 ### 5. 每批修改后过四道门
 
