@@ -71,7 +71,7 @@ RC4/signature 和 session cookies。HTTPS transport 负责顶层 HTTP/API code �
   `value-list`、`value-range` 和 step，不隐式把字符串转数字或布尔。读取值亦校验 MIoT 类型，但不把写入范围当作传感器读取限制。
 - 只写属性的 read 预检返回 CONFIG、`details.reason:'property-not-readable'`，
   CLI 可据此保存不可回读的操作审计；其他读取错误不能吞掉后继续写入。
-- `action(selector,{action,inputs})` 使用同样的名称/数字选择与输入数量/类型/范围检查。
+- `action(selector,{action,inputs})` 使用同样的名称/数字选择与输入数量/类型/范围检查；名称选择会裁剪首尾空白，兼容 Agent 传入的不可见空格和上游规格语义段空白。下发仍按解析后的 SIID/AIID，不把名称原文发送给设备。
   `speaker(...,'run',quiet)` 默认 quiet=true，映射 `execute-text-directive`，输入为 `[text, silent]`：真实音箱把第二个入参
   `silent-execution` 声明为 `bool`（2026-12-12 在两台音箱上实测），此时发送布尔值；只有规格把它声明为
   整数取值列表时才发送 `1` / `0`。此前固定发送 `1` / `0`，会被自己的入参校验以

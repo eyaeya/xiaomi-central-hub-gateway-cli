@@ -665,6 +665,34 @@ describe('CloudClient actions and other resources', () => {
       { mutation: true },
     );
   });
+  it('trims action selectors while preserving the resolved SIID and AIID', async () => {
+    const f = fake();
+    await expect(f.client.action(did, { action: ' light.toggle ' })).resolves.toMatchObject({
+      status: 'ok',
+      confirmed: true,
+    });
+    expect(f.request).toHaveBeenLastCalledWith(
+      '/miotspec/action',
+      { params: { did: 'device-demo', siid: 2, aiid: 1, in: [] } },
+      { mutation: true },
+    );
+    await expect(f.client.action(did, { action: ' television.missing ' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+  it('trims incidental whitespace in MIoT semantic URN segments', async () => {
+    const f = fake();
+    const service = f.spec.services[0];
+    if (!service) throw new Error('sample spec has no service');
+    service.type = service.type.replace(':light:', ': light:');
+    const toggle = service.actions[0];
+    if (!toggle) throw new Error('sample spec has no action');
+    toggle.type = toggle.type.replace(':toggle:', ': toggle:');
+    await expect(f.client.action(did, { action: 'light.toggle' })).resolves.toMatchObject({
+      status: 'ok',
+      confirmed: true,
+    });
+  });
   it('speaker run/play resolves the real spec action and validates quiet input', async () => {
     const f = fake();
     f.responses['/miotspec/action'] = { did: 'device-demo', siid: 2, aiid: 2, code: 1 };

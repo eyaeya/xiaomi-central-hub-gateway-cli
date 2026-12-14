@@ -141,7 +141,10 @@ function numericId(id: string): number {
   return Number(id);
 }
 function shortType(type: string): string {
-  const name = type.split(':')[3];
+  // MIoT identifiers are URNs, but an upstream response can contain
+  // incidental whitespace around the semantic segment. Keep the wire
+  // identifiers untouched while making the public selector stable.
+  const name = type.split(':')[3]?.trim();
   if (!name) return malformed('Cloud MIoT type has no semantic name');
   return name;
 }
@@ -183,10 +186,11 @@ function matchesName(
   iid: number,
   name: string,
 ) {
+  const normalized = name.trim();
   return (
-    name === item.name ||
-    name === `${item.serviceName}.${item.name}` ||
-    name === `${item.siid}.${iid}`
+    normalized === item.name ||
+    normalized === `${item.serviceName}.${item.name}` ||
+    normalized === `${item.siid}.${iid}`
   );
 }
 function validateFormat(property: CloudProperty, value: unknown): void {

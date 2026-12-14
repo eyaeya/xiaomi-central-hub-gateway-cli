@@ -66,6 +66,8 @@ xgg cloud speaker play --home-id "$HOME_ID" --did "$DID" \
 
 `ACTION` 来自该设备规格，`INPUTS_JSON` 是按 `action.in` 顺序且类型匹配的 JSON 数组，无参数用 `[]`。`run` 下达语音指令，可能控制其他设备，默认静默，允许语音回应才加 `--no-quiet`。`play` 朗读文本。快照记录操作，无法撤销已发出的声音或动作。用设备直读、日志或用户听到的结果验收。结果未知时先核对，避免重复执行。
 
+动作名直接取当前 `cloud device spec` 的 `service.action` 或 `siid.aiid`。XGG 会忽略动作选择器首尾空白并按解析后的 SIID/AIID 下发，不要为了匹配设备手工保留空格；仍然 `NOT_FOUND` 时重新读取目标设备的规格，核对服务名、动作名和家庭范围。
+
 ### 数据来源决定读数能证明什么
 
 | `--source` | 含义与使用边界 |
