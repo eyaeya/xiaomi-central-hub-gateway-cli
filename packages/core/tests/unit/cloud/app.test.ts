@@ -202,6 +202,17 @@ function fakeCategory() {
   return { ...f, rooms, devices };
 }
 
+function fakeHistoryDevices(count: number) {
+  const { api, history } = fake();
+  const devices = Array.from({ length: count }, (_, i) => ({
+    did: `device-${String(i).padStart(2, '0')}`,
+    name: 'Sample',
+    model: 'demo.switch.sample',
+  }));
+  const inventory = vi.spyOn(api.devices, 'listDevices').mockResolvedValue(devices);
+  return { api, history, devices, inventory };
+}
+
 function memoryStudy() {
   let state: unknown;
   const journal: unknown[] = [];
@@ -664,6 +675,128 @@ describe('Mi Home App workflows', () => {
       gaps: [],
       observedExecutions: [{ sceneId: '3', knownDefinition: false, count: 1, first: 103 }],
     });
+  });
+
+  it('recovers every peer of a device that blanks its batch without splitting healthy batches', async () => {
+    const { api, history, devices } = fakeHistoryDevices(22);
+    history.mockImplementation(async (body) => {
+      const ids = body.did as string[];
+      if (ids.includes('device-08')) return { history: [] };
+      return {
+        history: ids.map((id) => ({
+          homeId: '1',
+          userSceneId: '2',
+          time: 100,
+          msg: [{ target: id }],
+        })),
+      };
+    });
+    const result = await api.history({ homeId: '1', since: 90, until: 110, maxPages: 1 });
+    expect(result.gaps).toEqual([]);
+    expect(result.records.map((row) => row.msg?.[0]?.target).sort()).toEqual(
+      devices.map((device) => device.did).filter((id) => id !== 'device-08'),
+    );
+    const requests = history.mock.calls.map(([body]) => body.did as string[]);
+    expect(requests).toHaveLength(22);
+    expect(
+      requests
+        .filter((ids) => ids.length === 1)
+        .flat()
+        .sort(),
+    ).toEqual(result.deviceIds.slice(0, 20));
+  });
+
+  it('paginates fallback devices and does not split an empty later page of a healthy batch', async () => {
+    const { api, history } = fakeHistoryDevices(2);
+    const page = Array.from({ length: 50 }, (_, i) => ({
+      homeId: '1',
+      userSceneId: '2',
+      time: 200 - i,
+    }));
+    const options = { homeId: '1', since: 100, until: 200 };
+    history.mockResolvedValueOnce({ history: page }).mockResolvedValue({ history: [] });
+    expect((await api.history(options)).records).toHaveLength(50);
+    expect(history).toHaveBeenCalledTimes(2);
+    history.mockClear();
+    history
+      .mockResolvedValueOnce({ history: [] })
+      .mockResolvedValueOnce({ history: page })
+      .mockResolvedValueOnce({ history: [page[49], { ...page[49], time: 150 }] });
+    const result = await api.history(options);
+    expect(result.gaps).toEqual([]);
+    expect(result.records).toHaveLength(51);
+    expect(history).toHaveBeenCalledTimes(4);
+    expect(history.mock.calls[2]?.[0]).toMatchObject({ did: ['device-00'], timestamp: 151 });
+  });
+
+  it('resumes both batches and single devices after inventory reordering', async () => {
+    const { api, history, devices, inventory } = fakeHistoryDevices(22);
+    const row = sample('history').history[0];
+    history.mockImplementation(async (body) => {
+      const ids = body.did as string[];
+      if (ids.includes('device-00')) return { history: [] };
+      if (ids.length === 1 && ids[0] !== 'device-01') return { history: [] };
+      const count = body.timestamp === 200 ? 50 : 2;
+      return {
+        history: Array.from({ length: count }, (_, i) => ({
+          ...row,
+          time: Number(body.timestamp) - i,
+          name: ids[0],
+        })),
+      };
+    });
+    const options = { homeId: '1', since: 90, until: 200, maxPages: 1 };
+    const first = await api.history(options);
+    const sorted = devices.map((device) => device.did).sort();
+    expect(first.deviceIds).toEqual(sorted);
+    expect(first.continuations).toEqual(
+      expect.arrayContaining([
+        { deviceIds: ['device-01'], cursor: 151 },
+        { deviceIds: sorted.slice(20), cursor: 151 },
+      ]),
+    );
+    inventory.mockResolvedValue([...devices].reverse());
+    expect(await api.history(options)).toEqual(first);
+    history.mockClear();
+    const resumed = await api.history({ ...options, resume: first.continuations ?? [] });
+    expect(resumed.gaps).toEqual([]);
+    expect(resumed.records).toHaveLength(4);
+    expect(history).toHaveBeenCalledTimes(2);
+    expect(history.mock.calls.map(([body]) => body.timestamp)).toEqual([151, 151]);
+    await expect(
+      api.history({
+        ...options,
+        resume: [
+          { deviceIds: sorted.slice(0, 20), cursor: 151 },
+          { deviceIds: ['device-01'], cursor: 151 },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: 'CONFIG' });
+    await expect(
+      api.history({
+        ...options,
+        resume: [{ deviceIds: sorted.slice(0, 20).reverse(), cursor: 151 }],
+      }),
+    ).rejects.toThrow(/sorted batches/);
+  });
+
+  it('keeps study checkpoints readable when an empty batch creates more than 15 pending devices', async () => {
+    const { api, history } = fakeHistoryDevices(20);
+    const { store } = memoryStudy();
+    const plan = await planAppStudy(api, store, {
+      homeId: '1',
+      since: 90,
+      until: 110,
+      timeZone: 'Asia/Shanghai',
+      excludedDeviceIds: [],
+      excludedRoomIds: [],
+    });
+    history.mockResolvedValueOnce({ history: [] }).mockResolvedValue({ history: null });
+    const pending = await collectAppStudy(api, store, plan.planId, [], 110);
+    expect(pending.gaps).toHaveLength(20);
+    history.mockClear().mockResolvedValue({ history: [] });
+    expect(await collectAppStudy(api, store, plan.planId, [], 110)).toMatchObject({ gaps: [] });
+    expect(history).toHaveBeenCalledTimes(20);
   });
 
   it('deduplicates a saturated timestamp, preserves gaps, and rejects devices outside the home', async () => {
