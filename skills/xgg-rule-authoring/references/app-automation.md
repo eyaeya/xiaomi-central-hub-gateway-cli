@@ -130,6 +130,13 @@ xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_
 
 设备改名用 `xgg cloud device rename --home-id "$HOME_ID" --did "$DID" --name "$NEW_NAME" --snapshots-dir "$SNAPSHOTS_DIR"`，应用后核对设备清单。极客版的每日属性模板走 [极客版计划与验收](operations.md)，命令为 `xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" --dry-run`。模板 JSON 包含 `id`、`name`、`at` 与 `actions`。每项动作填写 `did`、`property`、`value` 和可选的 `siid`，例如 `{"did":"<DID>","property":"on","siid":2,"value":false}`。按该网关实时规格选择属性和值。
 
+### 核验天气触发器
+
+- 日出、日落已在真实时刻触发。零偏移样本中，中枢本地执行的日出、日落各 2 次，云端执行的日落 1 次。读取规则定义的存储格式时，`value_json` 中的 cron 仅占位。
+- 同一日落条件在云端和中枢的触发时刻可能相差约两分钟。一次实测云端早 2 分 04 秒。App 的 `offset` 单位为秒，当前写入固定为 0。仅在中枢本地日落样本中验证过正偏移 196 秒。
+- `create` 返回的 `runtimeVerified: false` 说明这次创建只核对了配置。要确认新规则实际运行，获授权启用后，在对应时段用 `xgg cloud automation logs` 查执行记录，或读回设备状态。
+- 温度、湿度、空气质量三种阈值触发器尚缺运行证据。启用后按上述方法核验，尤其要区分同一规则中的多个触发源。节假日筛选下的日出也待验证。
+
 ## App 画像
 
 ```sh

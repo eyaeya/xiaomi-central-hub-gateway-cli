@@ -123,8 +123,10 @@ App 自动化主分支接受 `{loop: {intervalMinutes, count}, actions: [{did, c
 - 自动化动作 `{"notify":{"text":"提醒内容"},"delaySeconds":5}` 编码为类型 1，标题固定为「智能通知」。正文 1–256 字符。主分支和否则分支支持通知，循环成员限于设备动作。
 - `activeWindow.preset` 支持 `daytime` 和 `night`，单独使用。`holidayFilter` 支持 `cn_workday` 和 `cn_freeday`，可用于全天或自定义时段，与星期互斥。定时触发也可选一种重复筛选，星期编号为 0–6。
 - 语音触发输入 `{"type":"voice","phrase":"验证本地排程"}`。短语限 64 字符，用常见词，并用真人语音验证。
-- 天气触发用 `{"type":"weather","weather":{"event":"sunset","weekdays":[2,4]}}`，或 `{"type":"weather","weather":{"event":"temperature","direction":"rises-to","threshold":28}}`。`sunrise` 和 `sunset` 的星期和节假日互斥。阈值支持摄氏温度、相对湿度和 `aqi`，其中 App 将 `aqi` 描述为室外 PM2.5 浓度。偏移固定为零。
-- 天气用独立的家庭位置读取，写入使用 App 拼法 `longtitude`。公开家庭、计划预览、快照和错误保持脱敏。日出日落的真实时刻需要运行证据，占位 cron 不参与计划 ID 或语义校验。
+- 天气触发用 `{"type":"weather","weather":{"event":"sunset","weekdays":[2,4]}}`，或 `{"type":"weather","weather":{"event":"temperature","direction":"rises-to","threshold":28}}`。`sunrise` 和 `sunset` 的星期和节假日互斥。阈值支持摄氏温度、相对湿度和 `aqi`，其中 App 将 `aqi` 描述为室外 PM2.5 浓度。
+- 天气用独立的家庭位置读取，写入使用 App 拼法 `longtitude`。公开家庭、计划预览、快照和错误保持脱敏。读取规则定义的存储格式时，日出、日落的 cron 仅占位，不参与计划 ID 或语义校验。
+- 2026-12-14 至 12-15，零偏移的日出、日落在中枢本地各触发 2 次，较标准天文时刻晚约 80 秒。云端日落触发 1 次，较当天中枢早 2 分 04 秒。另两次中枢日落实测表明 `offset: 196` 会延后 196 秒。写入固定为 0，负偏移、其他非零值、日出或云端偏移及节假日筛选下的日出均待核验。
+- `create` 的 `runtimeVerified: false` 仅说明本次写入未验证运行。温度、湿度、空气质量三种阈值触发器仍缺运行证据。启用后用 `cloud automation logs` 或设备状态核验具体规则。
 - 天气创建和编辑的计划绑定带密钥的位置摘要，换地址或坐标会要求重新确认。写后单独核对实际位置和触发配置。Core 调用方通过 `AppAutomationClient` 的 `mutationKey` 选项提供当前米家认证密钥，CLI 自动传入。公开结果没有位置或单独的私有摘要。
 
 `cloud automation cards --all --home-id <HOME_ID>` 浏览家庭内设备的卡片。分页使用 `query_type: 2` 和空 DID 列表，报告每台设备的 `catalogueSource`，缺失设备回退逐台查询。指定 `--did` 及写入前重新验证仍使用 `query_type: 1`。全家庭查询最多 25 页，检测重复游标。
