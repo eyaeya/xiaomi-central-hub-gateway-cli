@@ -102,15 +102,22 @@ export const AppCategoryPayload = z.strictObject({
   }),
 });
 
-const logAction = z.object({
-  target: text.optional(),
-  targetDesc: text.optional(),
-  methodDesc: text.optional(),
-  nodeId: text.optional(),
-  error: z.number().int().optional(),
-  dev_con_state: z.boolean().optional(),
-  t: z.number().finite().optional(),
-});
+// Toggle targets can arrive already rounded by the service, beyond Zod's safe .int() range.
+const logAction = z
+  .object({
+    target: z.union([text, z.number().nonnegative().refine(Number.isInteger)]).optional(),
+    targetDesc: text.optional(),
+    methodDesc: text.optional(),
+    nodeId: text.optional(),
+    error: z.number().int().optional(),
+    dev_con_state: z.boolean().optional(),
+    t: z.number().finite().optional(),
+  })
+  .transform(({ target, ...fields }) => ({
+    ...(typeof target === 'string' && { target }),
+    ...(typeof target === 'number' && { roundedTarget: target }),
+    ...fields,
+  }));
 export const AppHistoryEntry = z.object({
   homeId: AppId,
   userSceneId: AppId,

@@ -627,6 +627,45 @@ describe('Mi Home App workflows', () => {
     });
   });
 
+  it('retains the whole history page when a toggle has a numeric target', async () => {
+    const { api } = fake();
+    const result = await api.history({ homeId: '1', since: 90, until: 110 });
+    expect(result.gaps).toEqual([]);
+    expect(result.records.map((record) => record.time)).toEqual([100, 101, 102]);
+    expect(result.records[2]).toMatchObject({
+      userSceneId: '3',
+      msg: [{ roundedTarget: sample('history').history[2].msg[0].target, error: 0 }],
+    });
+  });
+
+  it('never treats a rounded target as a selected device even when the digits coincide', async () => {
+    const { api, history } = fake();
+    const { store, journal } = memoryStudy();
+    const toggle = sample('history').history[2];
+    const matchingDid = String(toggle.msg[0].target);
+    vi.spyOn(api.devices, 'listDevices').mockResolvedValue([
+      { did: matchingDid, name: '示例设备', model: 'demo.switch.sample' },
+    ]);
+    history.mockResolvedValue({
+      history: [toggle, { ...toggle, time: 103, msg: [...toggle.msg, { target: matchingDid }] }],
+    });
+    const plan = await planAppStudy(api, store, {
+      homeId: '1',
+      since: 90,
+      until: 110,
+      timeZone: 'Asia/Shanghai',
+      excludedDeviceIds: [],
+      excludedRoomIds: [],
+    });
+    await collectAppStudy(api, store, plan.planId, [], 110);
+    expect(journal).toMatchObject([{ entry: { time: 103, msg: [{ target: matchingDid }] } }]);
+    expect(await readAppStudyProfile(store)).toMatchObject({
+      coverage: 'bounded',
+      gaps: [],
+      observedExecutions: [{ sceneId: '3', knownDefinition: false, count: 1, first: 103 }],
+    });
+  });
+
   it('deduplicates a saturated timestamp, preserves gaps, and rejects devices outside the home', async () => {
     const { api, history } = fake();
     const row = sample('history').history[0];
