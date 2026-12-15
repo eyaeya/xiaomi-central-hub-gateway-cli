@@ -48,7 +48,23 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 
 创建继续从同家庭、同设备的目录计算 `cardId`。写前快照的 `request.cardEvidence` 保存所用卡的目录原项。快照保留原始字段类型，预览只展示编译后的定义。写后核对厂商动作的协议、编号、命令和取值。
 
-历史是按指定设备、时间窗读取的 App 执行证据。已观察到秒级游标包含边界值。响应中的大整数家庭与场景 ID 在转换为 JavaScript 数字之前保留原文。分页重叠按可验证内容指纹去重，同页无法区分的记录、饱和边界、页数截止和请求失败报告缺口。家庭外记录忽略。日志服务自身可能已经舍入场景 ID。超出安全整数范围的历史 ID 即使文本与现有规则相等，也只列为 `unmatchedCandidates`。当前清单无法排除历史上已删除的同名规则。历史中的事件触发记录可能省略顶层状态，CLI 输出 `unknown` 并保留动作明细。原始状态可用于排障，App 执行状态与设备实际效果需要各自的运行证据。
+### App 执行历史
+
+按指定设备、时间窗读取历史。秒级游标包含边界值，分页重叠按内容指纹去重。同页无法区分的记录、饱和边界、页数截止和请求失败会报告缺口。若整页校验失败，返回 `page-failed` 并保留续查游标。忽略家庭外记录。
+
+解析时保留 `homeId` 和 `userSceneId` 的大整数字面量。日志服务可能已舍入场景 ID，当前清单也无法排除历史上已删除的同名规则。按规则筛选时，超出安全整数范围的历史 ID 即使文本与现有规则相等，也只列为 `unmatchedCandidates`。事件触发记录可能省略顶层状态，CLI 输出 `unknown` 并保留动作明细。App 执行状态与设备实际效果需要各自的运行证据。
+
+`/scene/history` 的 `msg[].target` 为字符串时原样保留（包括空串），缺失时省略。自动化开关动作还可能返回 JSON 数字。服务端已将这类目标舍入到双精度，CLI 仅用 `msg[].roundedTarget` 保留近似数值供排障，省略 `target`。禁止把该数值当作场景 ID 或设备 DID。规则归属仍按同家庭的 `userSceneId` 判断，App 画像只用字符串 `target` 匹配范围内设备。合成样本见 `history-synthetic.json`。
+
+请求使用 `combine: 1`，一次运行的动作合并为一行，`time` 记录运行结束时刻。有限循环取最后一轮结束时间，一直循环的规则要到停用后才出现。查询运行起点时需要另查触发或接收日志。
+
+多设备请求可能成功返回空首页，掩盖同批其他设备的历史。查询先按 DID 字符串去重、升序排列，每批最多 20 台。仅当多设备批次的首个响应为 `history: []` 时，从同一游标逐台查询并独立翻页。单台空页正常结束，不能据此定位原因。
+
+范围内有 N 台设备、每批或单台页数上限为 P 时，一次查询最多调用 `/scene/history` 共 `ceil(N/20) + N × P` 次（不计认证刷新重试）。续查接受排序后的原批次或回退后的单台游标，设备范围不能重叠。旧游标若与排序后的分批不符会返回 `CONFIG`，需按原范围和时窗重新查询。
+
+实测中枢 44 条历史的 `userSceneId` 均为已舍入的字符串，与规则精确 ID 不同。按 `--scene-id` 筛选时，符合投影和名称匹配条件的记录仅出现在 `unmatchedCandidates`，`automation diagnose` 则在 `app.history.unmatchedCandidates` 中列出。`records` 为空不能据此判定规则未执行，候选也不能计为已确认执行。
+
+### 创建与读回
 
 创建先通过 `cards` 和 MIoT spec 验证卡片。预览的 `planId` 绑定家庭、账号、规范化请求和引用的手动场景链。预览展示已解析的手动场景定义。写入前重查引用内容，定义变化或引用有缺失、循环时要求重新预览。写入前拍快照，收到或丢失回执都要读回目标。返回 `definitionConfirmed` 表示已核对回读定义，`runtimeVerified` 表示本次验证是否含运行。自动化启停和设备改名分别回读当前状态或新名称。
 
@@ -113,8 +129,10 @@ App 自动化主分支接受 `{loop: {intervalMinutes, count}, actions: [{did, c
 - 自动化动作 `{"notify":{"text":"提醒内容"},"delaySeconds":5}` 编码为类型 1，标题固定为「智能通知」。正文 1–256 字符。主分支和否则分支支持通知，循环成员限于设备动作。
 - `activeWindow.preset` 支持 `daytime` 和 `night`，单独使用。`holidayFilter` 支持 `cn_workday` 和 `cn_freeday`，可用于全天或自定义时段，与星期互斥。定时触发也可选一种重复筛选，星期编号为 0–6。
 - 语音触发输入 `{"type":"voice","phrase":"验证本地排程"}`。短语限 64 字符，用常见词，并用真人语音验证。
-- 天气触发用 `{"type":"weather","weather":{"event":"sunset","weekdays":[2,4]}}`，或 `{"type":"weather","weather":{"event":"temperature","direction":"rises-to","threshold":28}}`。`sunrise` 和 `sunset` 的星期和节假日互斥。阈值支持摄氏温度、相对湿度和 `aqi`，其中 App 将 `aqi` 描述为室外 PM2.5 浓度。偏移固定为零。
-- 天气用独立的家庭位置读取，写入使用 App 拼法 `longtitude`。公开家庭、计划预览、快照和错误保持脱敏。日出日落的真实时刻需要运行证据，占位 cron 不参与计划 ID 或语义校验。
+- 天气触发用 `{"type":"weather","weather":{"event":"sunset","weekdays":[2,4]}}`，或 `{"type":"weather","weather":{"event":"temperature","direction":"rises-to","threshold":28}}`。`sunrise` 和 `sunset` 的星期和节假日互斥。阈值支持摄氏温度、相对湿度和 `aqi`，其中 App 将 `aqi` 描述为室外 PM2.5 浓度。
+- 天气用独立的家庭位置读取，写入使用 App 拼法 `longtitude`。公开家庭、计划预览、快照和错误保持脱敏。读取规则定义的存储格式时，日出、日落的 cron 仅占位，不参与计划 ID 或语义校验。
+- 2026-12-14 至 12-15，零偏移的日出、日落在中枢本地各触发 2 次，较标准天文时刻晚约 80 秒。云端日落触发 1 次，较当天中枢早 2 分 04 秒。另两次中枢日落实测表明 `offset: 196` 会延后 196 秒。写入固定为 0，负偏移、其他非零值、日出或云端偏移及节假日筛选下的日出均待核验。
+- `create` 的 `runtimeVerified: false` 仅说明本次写入未验证运行。温度、湿度、空气质量三种阈值触发器仍缺运行证据。启用后用 `cloud automation logs` 或设备状态核验具体规则。
 - 天气创建和编辑的计划绑定带密钥的位置摘要，换地址或坐标会要求重新确认。写后单独核对实际位置和触发配置。Core 调用方通过 `AppAutomationClient` 的 `mutationKey` 选项提供当前米家认证密钥，CLI 自动传入。公开结果没有位置或单独的私有摘要。
 
 `cloud automation cards --all --home-id <HOME_ID>` 浏览家庭内设备的卡片。分页使用 `query_type: 2` 和空 DID 列表，报告每台设备的 `catalogueSource`，缺失设备回退逐台查询。指定 `--did` 及写入前重新验证仍使用 `query_type: 1`。全家庭查询最多 25 页，检测重复游标。

@@ -41,7 +41,8 @@ const pendingScan = z.object({
   batches: z
     .array(z.object({ deviceIds: z.array(AppId).min(1).max(20), cursor: epoch }))
     .min(1)
-    .max(15),
+    // Each of the 300 selected devices can have its own fallback cursor.
+    .max(300),
 });
 const checkpoint = z.object({
   schemaVersion: z.literal(1),

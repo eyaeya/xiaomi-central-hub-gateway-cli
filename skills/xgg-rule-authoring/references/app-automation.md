@@ -116,6 +116,8 @@ xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_
 
 `TEST_START` 用 ISO 时间或秒级 Unix 时间。App 日志可加 `--until "$TEST_END"`、`--device "$DID"` 或 `--max-pages <页数>`。分开读 `records`、`unmatchedCandidates`、`gaps` 和可能出现的 `continuations`。覆盖不完整时先缩小到相关设备和已知发生时段，再按需要调整页数。缺口与未匹配记录要在结论中保留。
 
+按 `--scene-id` 查日志时，即使 `records` 为空，也要检查 `unmatchedCandidates`。米家可能把舍入后的规则 ID 作为字符串返回，运行线索可能只在候选中。用 `automation diagnose` 时同样检查 `app.history.unmatchedCandidates`。结合时刻、名称和动作核对，向用户说明归属待确认，避免把空列表解释为未执行。
+
 `diagnose` 用 `--rule-id "$RULE_ID"` 按精确 ID 找，或用 `--name "$RULE_NAME"` 查名称。查某台设备时，先用所选家庭的 `cloud device list` 和极客版 `device list` 核对 DID，再运行 `xgg automation diagnose --home-id "$HOME_ID" --device "$DID"`。要指定已核实中枢，传 `--gateway-did`，并复用实际管理地址及自定义会话文件。
 
 先看 `app.available`、`gateway.available` 和查询覆盖，再看 `rows[].deviceMatches`。App 会说明设备是触发、条件还是动作目标，以及是直接命中、经手动场景、经同家庭设备组，还是两者都有。极客版区分监听、主动查询和动作。只有双方定义写的是同一精确动作 DID，才列入 `overlappingDeviceIds`。设备组命中证明配置关联，运行用日志或设备直读验收。
@@ -129,6 +131,13 @@ xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_
 向用户分别报告配置读回、启停状态与运行证据。用 App 日志和获准的测试输入核对触发与分支，再用 `cloud device get --source device` 之类的可用直读证明设备动作，通知动作可用可归属日志核对，手机投递由实际收件确认。配置通过、`evidence: "stored-metadata"` 与空日志各有其证据边界。
 
 设备改名用 `xgg cloud device rename --home-id "$HOME_ID" --did "$DID" --name "$NEW_NAME" --snapshots-dir "$SNAPSHOTS_DIR"`，应用后核对设备清单。极客版的每日属性模板走 [极客版计划与验收](operations.md)，命令为 `xgg rule template daily-property --body ./timer.json --base-url "$GATEWAY_URL" --dry-run`。模板 JSON 包含 `id`、`name`、`at` 与 `actions`。每项动作填写 `did`、`property`、`value` 和可选的 `siid`，例如 `{"did":"<DID>","property":"on","siid":2,"value":false}`。按该网关实时规格选择属性和值。
+
+### 核验天气触发器
+
+- 日出、日落已在真实时刻触发。零偏移样本中，中枢本地执行的日出、日落各 2 次，云端执行的日落 1 次。读取规则定义的存储格式时，`value_json` 中的 cron 仅占位。
+- 同一日落条件在云端和中枢的触发时刻可能相差约两分钟。一次实测云端早 2 分 04 秒。App 的 `offset` 单位为秒，当前写入固定为 0。仅在中枢本地日落样本中验证过正偏移 196 秒。
+- `create` 返回的 `runtimeVerified: false` 说明这次创建只核对了配置。要确认新规则实际运行，获授权启用后，在对应时段用 `xgg cloud automation logs` 查执行记录，或读回设备状态。
+- 温度、湿度、空气质量三种阈值触发器尚缺运行证据。启用后按上述方法核验，尤其要区分同一规则中的多个触发源。节假日筛选下的日出也待验证。
 
 ## App 画像
 

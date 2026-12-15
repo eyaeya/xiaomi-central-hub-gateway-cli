@@ -36,6 +36,21 @@
       "sceneType": 2,
       "time": 101,
       "userSceneId": 2
+    },
+    {
+      "homeId": "1",
+      "userSceneId": "3",
+      "time": 102,
+      "status": "completed",
+      "from": "cloud",
+      "msg": [
+        {
+          "target": 9000000000000000000,
+          "targetDesc": "示例目标自动化",
+          "methodDesc": "开启自动化",
+          "error": 0
+        }
+      ]
     }
   ]
 }

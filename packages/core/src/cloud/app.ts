@@ -905,7 +905,7 @@ export class AppAutomationClient {
     }
     const devices = await this.devices.listDevices(homeId);
     const allowed = new Set(devices.map((device) => device.did));
-    const deviceIds = [...new Set(input.deviceIds ?? allowed)];
+    const deviceIds = [...new Set(input.deviceIds ?? allowed)].sort();
     if (deviceIds.some((did) => !allowed.has(did)))
       throw new ConfigError('App log devices must belong to this home', domain);
     if (deviceIds.length > 300)
@@ -917,23 +917,24 @@ export class AppAutomationClient {
         cursor: until,
       });
     }
-    const batchKeys = new Set(batches.map((batch) => JSON.stringify(batch.deviceIds)));
-    if (
-      input.resume &&
-      (new Set(input.resume.map((batch) => JSON.stringify(batch.deviceIds))).size !==
-        input.resume.length ||
-        input.resume.some(
-          (batch) =>
-            !batchKeys.has(JSON.stringify(batch.deviceIds)) ||
-            !Number.isSafeInteger(batch.cursor) ||
-            batch.cursor < since ||
-            batch.cursor > until,
-        ))
-    ) {
-      throw new ConfigError(
-        'App history continuation does not match the requested device batches and window',
-        domain,
-      );
+    if (input.resume) {
+      const batchKeys = new Set(batches.map((batch) => JSON.stringify(batch.deviceIds)));
+      const remaining = new Set(deviceIds);
+      for (const { deviceIds: ids, cursor } of input.resume) {
+        // A continuation covers a whole sorted batch or one device from an empty batch.
+        if (
+          (ids.length !== 1 && !batchKeys.has(JSON.stringify(ids))) ||
+          !Number.isSafeInteger(cursor) ||
+          cursor < since ||
+          cursor > until ||
+          !ids.every((id) => remaining.delete(id))
+        ) {
+          throw new ConfigError(
+            'App history continuation must use disjoint sorted batches or individual devices in the requested scope and time window',
+            domain,
+          );
+        }
+      }
     }
     const attribute =
       sceneId === undefined ? undefined : appHistoryAttributor(await this.list(homeId));
@@ -944,7 +945,8 @@ export class AppAutomationClient {
     const limit = 50;
     let retainedBytes = 0;
     let allocationLimit = false;
-    for (const { deviceIds: batch, cursor: start } of input.resume ?? batches) {
+    const queue = [...(input.resume ?? batches)];
+    for (const { deviceIds: batch, cursor: start } of queue) {
       let cursor = start;
       if (allocationLimit) {
         gaps.push({ reason: 'history-size-limit', deviceIds: batch, cursor });
@@ -971,8 +973,15 @@ export class AppAutomationClient {
           continuations.push({ deviceIds: batch, cursor });
           break;
         }
-        if (!rows.length) break;
+        if (!rows.length) {
+          // A successful empty first page can mask every other device in the batch.
+          if (page === 1 && batch.length > 1) {
+            for (const did of batch) queue.push({ deviceIds: [did], cursor });
+          }
+          break;
+        }
         const seen = new Set<string>();
+        let duplicateReported = false;
         if (rows.some((record) => record.time > cursor)) {
           gaps.push({ reason: 'timestamp-outside-page', deviceIds: batch, cursor });
         }
@@ -984,15 +993,9 @@ export class AppAutomationClient {
           const fingerprint = factualHash(record);
           if (candidate) candidates.add(fingerprint);
           if (seen.has(fingerprint)) {
-            if (
-              !gaps.some(
-                (gap) =>
-                  gap.reason === 'indistinguishable-records' &&
-                  gap.cursor === cursor &&
-                  gap.deviceIds === batch,
-              )
-            ) {
+            if (!duplicateReported) {
               gaps.push({ reason: 'indistinguishable-records', deviceIds: batch, cursor });
+              duplicateReported = true;
             }
           }
           seen.add(fingerprint);

@@ -122,6 +122,21 @@ describe('Mi Home App synthetic response contracts', () => {
       msg: [{ error: 0 }],
     });
   });
+  it('separates rounded targets from string identifiers and missing targets', () => {
+    const raw = JSON.parse(readFileSync(new URL('history-synthetic.json', fixtures), 'utf8'));
+    const toggle = raw.history[2];
+    const value = toggle.msg[0].target;
+    expect(Number.isSafeInteger(value)).toBe(false);
+    toggle.msg.push({ target: String(value) }, { target: '' }, {});
+    const { history } = AppHistory.parse(raw);
+    expect(history[2]?.msg).toEqual([
+      { roundedTarget: value, targetDesc: '示例目标自动化', methodDesc: '开启自动化', error: 0 },
+      { target: String(value) },
+      { target: '' },
+      {},
+    ]);
+    expect(history[2]?.msg?.[0]).not.toHaveProperty('target');
+  });
   it('decodes the raw local card payloads in both branches of GetSceneList', () => {
     const raw = JSON.parse(
       readFileSync(new URL('details-local-cards-synthetic.json', fixtures), 'utf8'),

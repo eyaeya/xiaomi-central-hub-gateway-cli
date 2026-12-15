@@ -29,7 +29,7 @@
 | 天气阈值 | `{"type":"weather","weather":{"event":"temperature","direction":"rises-to","threshold":28}}`。方向为 `rises-to` 或 `falls-to`，事件为温度 `temperature`（摄氏）、湿度 `humidity`（0–100）或 `aqi`（米家显示为室外 PM2.5 浓度，非负整数）。 |
 | 设备状态条件 | `{"did":"<DID>","cardId":"<CONDITION_CARD_ID>"}` 放进 `conditions`。用当前条件卡需要的 `value`，范围条件卡 `operator: "in"` 用 `[下限,上限]`。支持维持的卡可加 `durationSeconds`。 |
 
-`durationSeconds` 取 60–86340 之间的整分钟秒数。省略即未配置持续时间。天气所需位置由 CLI 从已选家庭读取。家庭位置不可用时，请用户在米家 App 完善后重新预览。此处无需回传坐标，输入 JSON 也不接收位置字段。运行结论以实机证据为准，日出日落定义读回后仍需等待真实时刻核验。
+`durationSeconds` 取 60–86340 之间的整分钟秒数。省略即未配置持续时间。天气所需位置由 CLI 从已选家庭读取。家庭位置不可用时，请用户在米家 App 完善后重新预览。此处无需回传坐标，输入 JSON 也不接收位置字段。日出、日落已有实测运行记录，三种天气阈值仍待验证。新规则的验收方法见[核验天气触发器](app-automation.md#核验天气触发器)。
 
 星期 0 为周日，1–6 为周一到周六。`cn_workday` 和 `cn_freeday` 分别为米家的法定工作日和法定节假日筛选。先确认用户所说的工作日是固定周一至周五还是法定工作日。
 
