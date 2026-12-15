@@ -62,6 +62,8 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 
 范围内有 N 台设备、每批或单台页数上限为 P 时，一次查询最多调用 `/scene/history` 共 `ceil(N/20) + N × P` 次（不计认证刷新重试）。续查接受排序后的原批次或回退后的单台游标，设备范围不能重叠。旧游标若与排序后的分批不符会返回 `CONFIG`，需按原范围和时窗重新查询。
 
+实测中枢 44 条历史的 `userSceneId` 均为已舍入的字符串，与规则精确 ID 不同。按 `--scene-id` 筛选时，符合投影和名称匹配条件的记录仅出现在 `unmatchedCandidates`，`automation diagnose` 则在 `app.history.unmatchedCandidates` 中列出。`records` 为空不能据此判定规则未执行，候选也不能计为已确认执行。
+
 ### 创建与读回
 
 创建先通过 `cards` 和 MIoT spec 验证卡片。预览的 `planId` 绑定家庭、账号、规范化请求和引用的手动场景链。预览展示已解析的手动场景定义。写入前重查引用内容，定义变化或引用有缺失、循环时要求重新预览。写入前拍快照，收到或丢失回执都要读回目标。返回 `definitionConfirmed` 表示已核对回读定义，`runtimeVerified` 表示本次验证是否含运行。自动化启停和设备改名分别回读当前状态或新名称。

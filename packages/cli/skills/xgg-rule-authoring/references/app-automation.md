@@ -116,6 +116,8 @@ xgg automation diagnose --home-id "$HOME_ID" --name "$RULE_NAME" --since "$TEST_
 
 `TEST_START` 用 ISO 时间或秒级 Unix 时间。App 日志可加 `--until "$TEST_END"`、`--device "$DID"` 或 `--max-pages <页数>`。分开读 `records`、`unmatchedCandidates`、`gaps` 和可能出现的 `continuations`。覆盖不完整时先缩小到相关设备和已知发生时段，再按需要调整页数。缺口与未匹配记录要在结论中保留。
 
+按 `--scene-id` 查日志时，即使 `records` 为空，也要检查 `unmatchedCandidates`。米家可能把舍入后的规则 ID 作为字符串返回，运行线索可能只在候选中。用 `automation diagnose` 时同样检查 `app.history.unmatchedCandidates`。结合时刻、名称和动作核对，向用户说明归属待确认，避免把空列表解释为未执行。
+
 `diagnose` 用 `--rule-id "$RULE_ID"` 按精确 ID 找，或用 `--name "$RULE_NAME"` 查名称。查某台设备时，先用所选家庭的 `cloud device list` 和极客版 `device list` 核对 DID，再运行 `xgg automation diagnose --home-id "$HOME_ID" --device "$DID"`。要指定已核实中枢，传 `--gateway-did`，并复用实际管理地址及自定义会话文件。
 
 先看 `app.available`、`gateway.available` 和查询覆盖，再看 `rows[].deviceMatches`。App 会说明设备是触发、条件还是动作目标，以及是直接命中、经手动场景、经同家庭设备组，还是两者都有。极客版区分监听、主动查询和动作。只有双方定义写的是同一精确动作 DID，才列入 `overlappingDeviceIds`。设备组命中证明配置关联，运行用日志或设备直读验收。
