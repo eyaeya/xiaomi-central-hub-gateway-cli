@@ -807,6 +807,11 @@ describe('Mi Home App workflows', () => {
     history.mockResolvedValueOnce({ history: [] });
     const result = await api.history({ homeId: '1', since: 90, until: 101 });
     expect(result.records).toHaveLength(1);
+    expect(
+      result.gaps
+        .filter((gap) => gap.reason === 'indistinguishable-records')
+        .map((gap) => gap.cursor),
+    ).toEqual([101, 100]);
     expect(result.gaps.map((gap) => gap.reason)).toContain('saturated-boundary-second');
     await expect(
       api.history({ homeId: '1', since: 90, until: 100, deviceIds: ['other'] }),

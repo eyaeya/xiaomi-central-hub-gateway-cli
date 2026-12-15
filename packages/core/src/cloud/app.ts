@@ -981,6 +981,7 @@ export class AppAutomationClient {
           break;
         }
         const seen = new Set<string>();
+        let duplicateReported = false;
         if (rows.some((record) => record.time > cursor)) {
           gaps.push({ reason: 'timestamp-outside-page', deviceIds: batch, cursor });
         }
@@ -992,15 +993,9 @@ export class AppAutomationClient {
           const fingerprint = factualHash(record);
           if (candidate) candidates.add(fingerprint);
           if (seen.has(fingerprint)) {
-            if (
-              !gaps.some(
-                (gap) =>
-                  gap.reason === 'indistinguishable-records' &&
-                  gap.cursor === cursor &&
-                  gap.deviceIds === batch,
-              )
-            ) {
+            if (!duplicateReported) {
               gaps.push({ reason: 'indistinguishable-records', deviceIds: batch, cursor });
+              duplicateReported = true;
             }
           }
           seen.add(fingerprint);

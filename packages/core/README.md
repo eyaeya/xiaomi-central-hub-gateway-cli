@@ -16,7 +16,7 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.5.3 发布。配套 CLI 的 Skill 更名为 XGG-Mijia-CLI，支持识别既有注册。可支持米家 App 自动化原地管理、设备组成员、房间归属续页以及带角色的设备参与证据。CLI 内的 Agent Skill 同步由配套 CLI 管理。
+本包随 xgg v3.5.4 发布。`AppAutomationClient.history()` 按设备标识排序分批，在多设备空首页时逐台复查。自动化开关动作的数字目标通过 `roundedTarget` 提供近似值。规则归属请核对 `records` 和 `unmatchedCandidates`，覆盖缺口见 `gaps`。云端设备属性和动作选择器兼容首尾空白。
 
 ## 包内容
 
