@@ -3,7 +3,7 @@ name: xgg-mijia-cli
 description: XGG：米家自动化全功能。用于米家 App 和中枢网关极客版的规则编排、米极桥、设备控制、习惯学习、设备运维、摄像头告警与单帧、小爱音乐及日志排障。
 ---
 
-<!-- xgg-skill-content-build: sha256-dfd1155e10cf3e6a5934c65c3c43558a034ee98d2ab04bd55c8a299598a28f92 -->
+<!-- xgg-skill-content-build: sha256-123705f91443954e5319c0de022e48a301d2a44169bba707f80989644c36362a -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 

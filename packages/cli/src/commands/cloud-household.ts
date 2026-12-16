@@ -8,6 +8,7 @@ import {
   confirmPlan,
   dumpBeforeWrite,
   householdSnapshot,
+  liveFrame,
   localFrame,
   manualSettings,
   migrateDevice,
@@ -253,12 +254,25 @@ export function attachHousehold(cloud: Command, device: Command, speaker: Comman
   );
   cam
     .command('frame')
-    .requiredOption('--stream <name>', 'configured local go2rtc alias')
+    .description(
+      'Read one video keyframe with Mi Home authorization and local FFmpeg, or use an existing local stream alias',
+    )
+    .option('--home-id <id>', 'target Mi Home household')
+    .option('--did <did>', 'online camera in this household')
+    .option('--stream <name>', 'configured local go2rtc alias')
     .requiredOption('--out <path>', 'new private JPEG')
     .action(
       wrap('camera.frame', async (_flags, c: Command) => {
         const o = c.optsWithGlobals<Flags>();
-        const { image, ...metadata } = await localFrame(o.stream, runtimeOptions(o));
+        if (
+          o.stream !== undefined
+            ? !o.stream || o.homeId !== undefined || o.did !== undefined
+            : !o.homeId || !o.did
+        )
+          throw new ConfigError('Select --home-id with --did or a local --stream alias');
+        const { image, ...metadata } = o.stream
+          ? await localFrame(o.stream, runtimeOptions(o))
+          : await liveFrame(appClient(c), o.homeId, o.did, runtimeOptions(o).timeoutMs);
         emit({ ok: true, ...metadata, ...(await persist(o.out, image)) }, { pretty: !!o.pretty });
       }),
     );
@@ -277,6 +291,8 @@ export function attachHousehold(cloud: Command, device: Command, speaker: Comman
     'url',
   ]) {
     const cmd = target(player.command(action)).requiredOption('--home-id <id>', 'household');
+    if (action === 'url')
+      cmd.description('Play public HTTPS audio immediately; this may discard the current queue');
     const write = !['status', 'queue'].includes(action);
     if (write) mutation(cmd);
     if (['volume', 'index', 'seek', 'url'].includes(action))

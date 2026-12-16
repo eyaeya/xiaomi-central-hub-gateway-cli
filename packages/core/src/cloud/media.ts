@@ -303,6 +303,38 @@ export function musicMessage(action: string, arg?: string) {
   return reject('Invalid music action or value');
 }
 const mina = 'https://api2.mina.mi.com';
+type Player = ReturnType<typeof MusicStatus.parse>;
+type TrackInfo = {
+  id: string;
+  title?: string | null | undefined;
+  artist?: string | null | undefined;
+  album?: string | null | undefined;
+};
+export function resolveMusicQueue(player: Player, tracks: TrackInfo[]) {
+  const byId = new Map(tracks.map((t) => [t.id, t]));
+  const describe = (entry: NonNullable<Player['track_list']>[number]) => {
+    const id = typeof entry === 'string' ? entry : entry.audio_id;
+    const details = typeof entry === 'string' ? undefined : entry;
+    const meta = id && id !== 'unavailable' ? byId.get(id) : undefined;
+    return {
+      id,
+      title: details?.title || meta?.title,
+      artist: details?.artist || meta?.artist,
+      album: details?.album || meta?.album,
+    };
+  };
+  const queue = player.track_list?.map((entry, index) => ({ index, ...describe(entry) }));
+  const current = player.play_song_detail;
+  const nowPlaying = current
+    ? {
+        ...describe(current),
+        positionMs: current.position,
+        durationMs: current.duration,
+        source: current.cp_origin,
+      }
+    : undefined;
+  return { nowPlaying, queue };
+}
 export async function music(
   api: AppAutomationClient,
   opts: CloudRuntimeOptions,
@@ -393,7 +425,7 @@ export async function music(
         ),
       ];
       const ai = matches[0]?.capabilities?.ai_protocol_3_0 === 1;
-      const tracks = [];
+      const tracks: TrackInfo[] = [];
       const gaps = [];
       for (let start = 0; start < ids.length; start += 20) {
         const batch = ids.slice(start, start + 20);
@@ -418,6 +450,7 @@ export async function music(
       }
       return {
         tracks,
+        ...resolveMusicQueue(before, tracks),
         gaps,
         homeId,
         did,
@@ -456,6 +489,10 @@ export async function music(
       action,
       snapshot,
       status: 'acknowledged',
+      ...(action === 'url' && {
+        warning:
+          'External audio can replace the queue. Playback cannot be confirmed from player status alone.',
+      }),
       player: after,
       verification:
         action === 'volume' && after?.volume !== undefined

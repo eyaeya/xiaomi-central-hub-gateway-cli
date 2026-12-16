@@ -31,3 +31,11 @@
 GET account.xiaomi.com/pass/serviceLogin 使用已有账号会话请求 micoapi，MusicLogin 保留 nonce 的十进制原文；只向 api2.mina.mi.com 的 HTTPS 地址交换临时令牌，禁重定向。GET /admin/v2/device_list?master=0 通过 MusicDevices 与所选 DID 唯一匹配。POST /remote/ubus 表单 deviceId、path=mediaplayer、method、message(JSON)。MusicEnvelope、MusicReply 双层校验。player_get_play_status 解析 MusicStatus，队列可能只含当前窗口。按音箱代际使用 POST /aivs3/audio/info 或 /music/song_info，每组 20 个 ID，MusicTitles 仅提取文字元数据。
 
 控制分别用 player_play_operation、player_set_volume、player_set_positon（协议原拼写，毫秒）、player_play_index（从 0 开始）、player_play_url。每次指令前私有审计，控制后查询状态。仅音量直接比较，其他播放变化需结合曲目和进度核验。未知结果不补发。任何授权、媒体地址、原始图片和用户数据均不得收入 fixture。
+
+## 实时单帧与播放中队列补验
+
+`cloud camera frame --home-id … --did … --out …` 与本机 --stream 入口互斥。设备必须在所选家庭内且在线。POST /v2/device/miss_get_vendor 复用米家签名与授权，输入 did、一次性 app_pubkey、support_vendors。校验 CameraSession，仅处理 vendor 4，服务器列表仅从本次响应解出。UDP 中继按阶段限时，校验 CameraAccepted，独立重排命令与画面分片，限制窗口、字节和包数。无音频，收到一幅可解码图像后结束会话，失败也尝试停止并关闭。图像通过标准管道交给本机 FFmpeg 生成 JPEG，独占私有文件，返回 live-camera、receivedAt 和 codec。没有使用历史图回退。实际成功样本均为 HEVC。会话数据、地址、媒体和凭据不得打印或进入夹具。Zod 见 packages/core/src/schemas/cloud-frame.ts，[合成信封](../../fixtures/responses/household/camera-session.json) 由 cloud-frame.test.ts 验证。
+
+`cloud speaker music status/queue` 通过 audio_id 关联元数据，nowPlaying 提供当前曲目和毫秒进度，queue 保留播放器回报的顺序及重复曲目。播放中实测 1、暂停实测 2。切歌用 ID、跳转用进度复查。外链播放可能清空队列并保留播放状态码，不能以此证明实播。
+
+实测两款音箱的播放、暂停、切歌、指定队列项、音量和进度。单台实测外部 HTTPS 音效，经使用者确认有声，原队列字段消失。不能保证恢复之前的队列。

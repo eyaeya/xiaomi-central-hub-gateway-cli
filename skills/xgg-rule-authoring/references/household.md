@@ -104,6 +104,10 @@ xgg cloud speaker music volume --home-id "$HOME_ID" --did "$SPEAKER" --value 25 
 | `xgg cloud speaker music next`、`xgg cloud speaker music previous` | 下一曲、上一曲 |
 | `xgg cloud speaker music seek`、`xgg cloud speaker music index`、`xgg cloud speaker music url` | 跳进度、队列选曲、播放链接 |
 
+播放中先检查 nowPlaying（当前曲目、歌手、专辑、毫秒进度）和 queue（真实队列顺序与索引），再看 player 原始状态。tracks 是元数据表，顺序可能与队列不同。index 切歌后重新查询当前曲目的 ID，不用旧的索引猜测，0 号位置也可能失败。不要自动连发上下曲来补救。
+
+**播放 URL 可能替换整条队列，无法保证恢复。** 有在播内容时，先向用户说明风险并取得确认。设备可能持续返回 status=1 却没有曲目和进度；只有回执时请用户确认是否听到，不能直接声称播放成功。
+
 以上均须加家庭、音箱 DID 和快照参数。查看 player.status，常见 1 播放、2 暂停、0 或 3 空闲/停止，机型有差异。核实切歌用前后 play_song_detail.audio_id、曲名和位置变化，进度用 position 与 duration（毫秒），队列看 track_list 和 tracks。字段缺失就报告证据不足。
 
 经授权后可将 volume 换成 seek（毫秒）、index（当前返回队列从 0 编号）或 url（用户认可的公开 HTTPS 音频地址，勿传带凭证链接）。play、pause、stop、next、previous 不传 value。写命令立即执行。先查 status、音量和来源，再查对应字段，回执不代表扬声器确已播放。部分机型只返回队列窗口，缺失时不能推断为空。失败不自动补发。播报与语音指令仍用 speaker play/run。
@@ -117,7 +121,20 @@ xgg cloud camera frame --stream "$LOCAL_ALIAS" --out "$PRIVATE_DIR/current.jpg"
 ```
 
 - 先查用户指定设备、时段，默认仅返回日志。events 每行有 time、timeMs、type 和 labels。时间转换为家庭时区。按 timeline 的组查看首次与末次观测，startMarkerMs 是组开始标记。eventEndMs 为 null 时只能说“首次看到…，最后一次看到…，实际结束时间未知”。同一录像组可出现多种事件，也可有多条同类观测。不要按组数报人数或报警次数。保留未知类型，不把较大声响判断为警笛。哭声、警笛等仅在设备有明确分类时报告。检查 gaps，必要时分窗续查。
-- 用户要看图才取单帧。image 使用 events 中 hasImage 为真的 id，保持同设备、同窗口和足够页数，标明事件时间。当前画面仅在本机已有可信 go2rtc 映射且确认别名对应目标摄像头时用 frame。若没有，说明缺少实时帧来源；历史图不能当现况。只写私有新文件，用本地读图能力分析，不外传、不打开视频或对讲。
+- 用户要看图才取单帧。image 使用 events 中 hasImage 为真的 id，保持同设备、同窗口和足够页数，标明事件时间。当前画面用下方的直接取帧命令，历史图不能当现况。只写私有新文件，用本地读图能力分析，不外传、不打开视频或对讲。
+
+
+### 直接读取摄像头当前画面
+
+用户要求“看一下现在”时，先确认指定家庭、房间和唯一摄像头，确认有权查看当前画面。优先用下面的命令。只在用户已经配置其他本机来源并确认映射时才用上面的 --stream 形式。两种形式互斥。
+
+```bash
+xgg cloud camera frame --home-id "$HOME_ID" --did "$CAMERA" --out "$PRIVATE_DIR/current.jpg"
+```
+
+- 直接模式复用米家授权，通过小米返回的中继服务短暂连接，关闭音频，仅取一张关键帧。当前支持实测的 CS2 设备。无需安装 Go 或配置常驻 go2rtc。依赖 PATH 中的 FFmpeg，先运行 `ffmpeg -version` 检查。缺少时说明用途，按用户环境安装可信发行版，随后重试。不要下载来历不明的摄像头程序或向外部服务提交凭证。
+- 选择私有目录中的新文件名，成功结果 `source: live-camera`。receivedAt 是本机接收时间（毫秒）。看图核对镜头与可见时钟，仅描述当前视野可见的内容。一张图未见人不能推断整个房间无人。默认只回答用户的问题，临时图用后清理，除非用户希望保留。不要上传到第三方识图服务。
+- 失败看 error.details.stage。join 超时可在排除 App 同时观看后重新建立一次会话。登录失败单独核对米家授权。机型不支持、网络受限或解码失败时报告具体原因；事件图只能回答对应历史时刻的问题。
 
 ## 临时任务
 
