@@ -1,15 +1,19 @@
 ---
 name: xgg-mijia-cli
-description: XGG：米家自动化全功能。用于米家 App 和中枢网关极客版的规则编排、米极桥、设备控制、习惯学习与日志排障。
+description: XGG：米家自动化全功能。用于米家 App 和中枢网关极客版的规则编排、米极桥、设备控制、习惯学习、设备运维、摄像头告警与单帧、小爱音乐及日志排障。
 ---
 
-<!-- xgg-skill-content-build: sha256-44b1b9b8ac18d540b552941a5c21a6d6666febfb7c0e6893469e162e289d4104 -->
+<!-- xgg-skill-content-build: sha256-dfd1155e10cf3e6a5934c65c3c43558a034ee98d2ab04bd55c8a299598a28f92 -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 
 **日常查询直接运行 `xgg`，保留 CLI 自动升级和 Skill 自动同步。** 例如查询家庭时直接用 `xgg cloud home list`。只读指查询设备与规则，更新由 CLI 自行管理。命令前缀、公共封装和子进程都应继承用户环境，禁止 Agent 自行关闭更新或模拟 CI。只有用户明确要求或已有环境策略限定版本时，才按其范围执行，并说明对自动升级和 Skill 同步的影响。
 
 从本机 Skill 目录打开下列相对路径，按任务读取命令示例和验收步骤。安装、换 Agent 或找不到命令时，按 [安装与注册](references/installation.md) 核验当前 Agent。普通任务直接用本机 `xgg`，参数以对应子命令的 `--help` 为准。
+
+## 家庭管理与事件日志
+
+[家庭运维操作指南](references/household.md) 提供换房、损坏设备迁移、全屋状态与语义控制、写后核验、场景局部执行、App 局部修改与复制、能源分析、小爱音乐和摄像头时间线与单帧。临时提醒和一次性任务优先使用用户 Agent 自己的 Cron，不创建家庭自动化。先核对家庭和授权范围，读回证据不足时明确说明。
 
 ## 先选自动化执行侧
 
@@ -22,7 +26,7 @@ description: XGG：米家自动化全功能。用于米家 App 和中枢网关�
 | **App 与极客版配合** | 读 [米极桥](references/miji-bridge.md)。从同家庭设备清单对照开始，确认缺少哪段触发或动作，再规划一个信号方向。 |
 | **已有规则排障、App 画像** | 先查规则来源。来源不明用 [跨侧排障](references/app-automation.md#读取与排障)，采集历史用 [App 画像](references/app-automation.md#app-画像)。 |
 | **局域网中枢 IP** | 用 [局域网发现与登录](references/gateway-discovery.md#云端地址不可用时从已知直连网段发现)。已确认直连网段时可运行 `xgg cloud gateway discover --lan-cidr "$LAN_CIDR"`。 |
-| **设备、耗材、统计、音箱** | [云端查询、设备控制与观察](references/cloud-workflows.md)。先选家庭和设备，操作后核对实际结果。 |
+| **设备、耗材、统计、音箱** | [批读、历史、音乐和摄像头](references/household.md) 与 [云端查询、设备控制与观察](references/cloud-workflows.md)。先选家庭和设备，操作后核对实际结果。 |
 | **动态照明** | [亮度、色温公式](references/lighting-formulas.md)。按设备规格核对范围和步长。 |
 | **极客版维护与迁移** | [变量、日志、导入导出与备份](references/operations.md)，[设备替换](references/device-semantics.md#替换属性卡示例)。 |
 | **新家庭习惯学习** | 经用户同意再按 [网关观察与恢复](references/habit-learning.md) 采集。仅使用 App 时走 [App 画像](references/app-automation.md#app-画像)。 |

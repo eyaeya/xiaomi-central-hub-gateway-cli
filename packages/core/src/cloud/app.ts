@@ -627,12 +627,23 @@ export class AppAutomationClient {
       .digest('hex');
   }
 
+  async compareScenes(
+    homeId: string,
+    compare: (summary: AppSceneSummary, detail: JsonObject | undefined) => void,
+  ) {
+    const index = await this.index(homeId, 'compare');
+    for (const scene of index.scenes) compare(scene, asObject(index.details.get(scene.id)));
+  }
   async views(homeId: string) {
     const index = await this.index(homeId);
     return index.scenes.map((scene) => this.describe(scene, index));
   }
 
-  private async automationWriteTarget(homeId: string, id: string) {
+  private async automationWriteTarget(
+    homeId: string,
+    id: string,
+    kind: 'manual' | 'automation' = 'automation',
+  ) {
     if (!/^[1-9]\d{0,127}$/.test(id))
       throw new ConfigError('Provide the exact App automation ID as a decimal string', domain);
     const index = await this.index(homeId, id);
@@ -642,7 +653,7 @@ export class AppAutomationClient {
         throw new SchemaError('App automation list and detail disagree', domain);
       return;
     }
-    if (summary.kind !== 'automation')
+    if (summary.kind !== kind)
       throw new ConfigError('Target is not an App automation in the selected home', domain);
     const detail = index.details.get(id);
     if (!detail) throw new SchemaError('App automation details are not available', domain);
@@ -652,6 +663,7 @@ export class AppAutomationClient {
     )
       throw new SchemaError('App automation list and detail disagree', domain);
     const scene = this.describe(summary, index);
+    if (kind === 'manual' && scene.enabled === undefined) scene.enabled = false;
     if (scene.enabled === undefined)
       throw new SchemaError('Cannot determine App automation state', domain);
     const wire = asObject(detail);
@@ -664,8 +676,13 @@ export class AppAutomationClient {
   }
 
   /** Internal write evidence. The wire and its private comparison key must stay in memory. */
-  async automationForMutation(homeId: string, id: string, includeDependents = false) {
-    const record = await this.automationWriteTarget(homeId, id);
+  async automationForMutation(
+    homeId: string,
+    id: string,
+    includeDependents = false,
+    kind: 'manual' | 'automation' = 'automation',
+  ) {
+    const record = await this.automationWriteTarget(homeId, id, kind);
     if (!record) return;
     const { detail, index, scene, wire, enabled } = record;
     if (!this.options.mutationKey)

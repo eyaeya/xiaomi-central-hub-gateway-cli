@@ -51,9 +51,14 @@ export function cloudRc4(key: Uint8Array, input: Uint8Array): Buffer {
   return output;
 }
 
-function signature(path: string, signedNonce: string, params: Record<string, string>): string {
+function signature(
+  path: string,
+  signedNonce: string,
+  method: 'POST' | 'GET',
+  params: Record<string, string>,
+): string {
   const text = [
-    'POST',
+    method,
     path,
     ...Object.entries(params).map(([key, value]) => `${key}=${value}`),
     signedNonce,
@@ -66,10 +71,11 @@ export function encodeCloudRequest(
   body: Record<string, unknown>,
   security: string,
   nonce: string,
+  method: 'POST' | 'GET' = 'POST',
 ): URLSearchParams {
   const signedNonce = cloudSignedNonce(security, nonce);
   const params: Record<string, string> = { data: JSON.stringify(body) };
-  params.rc4_hash__ = signature(path, signedNonce, params);
+  params.rc4_hash__ = signature(path, signedNonce, method, params);
   for (const [key, value] of Object.entries(params)) {
     params[key] = cloudRc4(Buffer.from(signedNonce, 'base64'), Buffer.from(value)).toString(
       'base64',
@@ -77,7 +83,7 @@ export function encodeCloudRequest(
   }
   return new URLSearchParams({
     ...params,
-    signature: signature(path, signedNonce, params),
+    signature: signature(path, signedNonce, method, params),
     ssecurity: security,
     _nonce: nonce,
   });

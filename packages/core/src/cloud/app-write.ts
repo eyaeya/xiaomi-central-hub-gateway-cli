@@ -142,7 +142,7 @@ function toggleImpact(currentEnabled: boolean | null, setEnabled: boolean) {
   return currentEnabled && !setEnabled ? ('disables-enabled-automation' as const) : undefined;
 }
 
-function projectSceneDefinition(scene: JsonObject): JsonObject {
+export function projectSceneDefinition(scene: JsonObject): JsonObject {
   const keys = [
     'scene_trigger',
     'scene_condition',
@@ -426,7 +426,7 @@ export async function prepareAppAutomationEdit(
   };
 }
 
-function updatedAppAutomationBody(
+export function updatedAppAutomationBody(
   wire: JsonObject,
   home: { id: string; uid: number },
   sceneId: string,
@@ -448,7 +448,7 @@ function updatedAppAutomationBody(
   };
 }
 
-function assertPreservableAppWire(wire: JsonObject) {
+export function assertPreservableAppWire(wire: JsonObject) {
   const pending: unknown[] = [wire];
   while (pending.length) {
     const item = pending.pop();
@@ -487,7 +487,7 @@ const serviceMetadata = new Set([
   'timewindow',
 ]);
 
-function sameRetainedMetadata(before: JsonObject, actual: JsonObject) {
+export function sameRetainedMetadata(before: JsonObject, actual: JsonObject) {
   assertPreservableAppWire(actual);
   const retained = (wire: JsonObject) =>
     canonicalAppValue(
@@ -584,7 +584,7 @@ function matchingActionGroup(expected: unknown, actual: unknown): boolean {
   );
 }
 
-async function submitAppEdit(
+export async function submitAppEdit(
   client: AppAutomationClient,
   body: JsonObject,
   expectedId: string | undefined,
@@ -798,7 +798,7 @@ export async function applyAppScene(
 
 type IdentityChange = { operation: 'rename'; name: string } | { operation: 'delete' };
 
-function assertRenameDefinition(wire: JsonObject) {
+export function assertRenameDefinition(wire: JsonObject) {
   assertPreservableAppWire(wire);
   const triggers = asObject(decodeSection(wire.scene_trigger))?.triggers;
   const actions = asObject(decodeSection(wire.scene_action))?.actions;

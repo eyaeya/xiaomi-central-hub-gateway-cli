@@ -80,3 +80,8 @@ export * from './cloud/app-study.js';
 export * from './cloud/gateway-discovery.js';
 export { DeviceSpecSchema } from './schemas/device-spec.js';
 export { prepareDailyPropertyRule } from './resources/rules.js';
+export * from './cloud/household.js';
+export * from './cloud/series.js';
+export * from './cloud/media.js';
+export * from './cloud/scene-ops.js';
+export * from './cloud/migrate.js';

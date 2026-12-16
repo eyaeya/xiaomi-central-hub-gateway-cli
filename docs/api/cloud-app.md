@@ -136,3 +136,5 @@ App 自动化主分支接受 `{loop: {intervalMinutes, count}, actions: [{did, c
 - 天气创建和编辑的计划绑定带密钥的位置摘要，换地址或坐标会要求重新确认。写后单独核对实际位置和触发配置。Core 调用方通过 `AppAutomationClient` 的 `mutationKey` 选项提供当前米家认证密钥，CLI 自动传入。公开结果没有位置或单独的私有摘要。
 
 `cloud automation cards --all --home-id <HOME_ID>` 浏览家庭内设备的卡片。分页使用 `query_type: 2` 和空 DID 列表，报告每台设备的 `catalogueSource`，缺失设备回退逐台查询。指定 `--did` 及写入前重新验证仍使用 `query_type: 1`。全家庭查询最多 25 页，检测重复游标。
+
+手动场景设置、原地管理、局部执行、自动化 patch 与复制、行为查重及替换设备见[家庭运维](household.md)。

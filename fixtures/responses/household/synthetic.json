@@ -1,0 +1,11 @@
+{
+ "move":"",
+ "data":[{"did":"sensor-demo","type":"prop","key":"7.1","time":100,"value":"[21.5]"},{"did":"switch-demo","type":"event","key":"2.1","time":99,"value":"[]"}],
+ "camera":{"code":0,"data":{"nextTime":0,"isContinue":false,"thirdPartPlayUnits":[{"createTime":10100,"eventType":"ObjectMotion:PeopleMotion","fileId":"group-fixture","imgStoreId":"first","extraInfo":"{\"alarmStart\":true}","isAlarm":false},{"createTime":13200,"eventType":"LouderSound","fileId":"group-fixture","imgStoreId":"second","extraInfo":"{\"alarmStart\":false}","isAlarm":false}]}},
+ "players":{"code":0,"data":[{"miotDID":"speaker-demo","deviceID":"player-demo","capabilities":{"ai_protocol_3_0":1}}]},
+ "player":{"code":0,"data":{"code":0,"info":"{\"status\":0,\"volume\":20,\"loop_type\":1}"}},
+ "musicAck":{"code":0,"data":{"code":0}},
+ "tracks":{"code":0,"data":{"list":[{"audioId":"demo-audio","title":"Example"}]}},
+ "eventSpec":{"services":[{"iid":2,"events":[{"iid":1,"type":"urn:miot-spec-v2:event:click:demo"}]}]},
+ "scene":[{"scene_id":"14","name":"sample","enable":false,"common_use":true,"common_used_roomIds":["12"],"scene_trigger":{"triggers":[{"src":"user","key":"user.click","extra_json":{"voice_alias":{"alias":["sample"]}}}]},"scene_action":{"actions":[{"type":0,"protocol_type":2,"sa_id":7,"payload_json":{"command":"set_properties","delay_time":0,"model":"example.light.demo","did":"lamp","value":[{"did":"lamp","siid":2,"piid":1,"value":true}]}}]}}]
+}

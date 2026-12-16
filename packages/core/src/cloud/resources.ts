@@ -193,7 +193,7 @@ function matchesName(
     normalized === `${item.siid}.${iid}`
   );
 }
-function validateFormat(property: CloudProperty, value: unknown): void {
+export function validateFormat(property: CloudProperty, value: unknown): void {
   const format = property.format;
   let valid = false;
   if (format === 'bool') valid = typeof value === 'boolean';

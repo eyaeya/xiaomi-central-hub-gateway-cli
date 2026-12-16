@@ -19,6 +19,7 @@ const canonicalSkillFiles = [
   'references/gateway-discovery.md',
   'references/graph-model.md',
   'references/habit-learning.md',
+  'references/household.md',
   'references/installation.md',
   'references/lighting-formulas.md',
   'references/miji-bridge.md',
