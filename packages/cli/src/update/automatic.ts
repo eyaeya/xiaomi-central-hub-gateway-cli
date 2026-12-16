@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { StableVersion } from '@eyaeya/xgg-core';
 import { detectInstall } from './install.js';
 import { runUpdate, synchronizeSkills } from './service.js';
 import { type SkillSyncResult, syncInstalledSkills } from './skills.js';
@@ -32,13 +33,16 @@ const READ_COMMANDS = new Set([
   'cloud consumable list',
 ]);
 
-export function isAutomaticUpdateEligible(argv: string[], env: NodeJS.ProcessEnv): boolean {
-  if (
+function automaticChecksEnabled(env: NodeJS.ProcessEnv): boolean {
+  return !(
     env.XGG_UPDATE_HANDOFF === '1' ||
     env.XGG_AUTO_UPDATE === '0' ||
     (env.CI && env.CI !== '0' && env.CI !== 'false')
-  )
-    return false;
+  );
+}
+
+export function isAutomaticUpdateEligible(argv: string[], env: NodeJS.ProcessEnv): boolean {
+  if (!automaticChecksEnabled(env)) return false;
   if (argv.some((arg) => /^(?:--help|--version|-h|-V|--follow|--watch)(?:=|$)/.test(arg)))
     return false;
   // Options and positional IDs follow the command; only compare the leading command tokens.
@@ -96,24 +100,100 @@ export interface AutomaticDependencies {
 interface State {
   attemptedAt: number;
   succeededAt?: number | undefined;
+  lastResult?:
+    | {
+        status: 'current' | 'updated';
+        versionBefore: string;
+        registryVersion: string;
+      }
+    | undefined;
 }
 
-async function readState(file: string, deps: AutomaticDependencies): Promise<State> {
+type Clock = Pick<AutomaticDependencies, 'now' | 'packageRoot' | 'stateRoot'> & {
+  fs: Pick<AutomaticDependencies['fs'], 'readFile'>;
+};
+
+function localClock() {
+  return {
+    fs,
+    now: Date.now,
+    stateRoot: path.join(homedir(), '.xgg', 'updates'),
+    packageRoot: fileURLToPath(new URL('../../', import.meta.url)),
+  };
+}
+
+function stateLocation(deps: Clock) {
+  const key = createHash('sha256')
+    .update(path.resolve(deps.packageRoot))
+    .digest('hex')
+    .slice(0, 24);
+  return { key, file: path.join(deps.stateRoot, `${key}.json`) };
+}
+
+function timestamp(value: unknown) {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= 8_640_000_000_000_000 - DAY
+    ? value
+    : undefined;
+}
+
+async function readState(file: string, deps: Clock): Promise<State | undefined> {
   try {
     const state = JSON.parse(await deps.fs.readFile(file, 'utf8')) as State;
-    return {
-      attemptedAt: Number.isFinite(state.attemptedAt) ? state.attemptedAt : 0,
-      succeededAt: Number.isFinite(state.succeededAt) ? state.succeededAt : undefined,
-    };
-  } catch {
-    return { attemptedAt: 0 };
+    const attemptedAt = timestamp(state.attemptedAt);
+    const succeededAt = timestamp(state.succeededAt);
+    if (!attemptedAt && !succeededAt) return;
+    const result = state.lastResult;
+    // Never echo arbitrary local JSON into an Agent response. Old files only contain times.
+    const lastResult =
+      succeededAt &&
+      result &&
+      (result.status === 'current' || result.status === 'updated') &&
+      StableVersion.safeParse(result.versionBefore).success &&
+      StableVersion.safeParse(result.registryVersion).success
+        ? {
+            status: result.status,
+            versionBefore: result.versionBefore,
+            registryVersion: result.registryVersion,
+          }
+        : undefined;
+    return { attemptedAt: attemptedAt ?? 0, succeededAt, lastResult };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return { attemptedAt: 0 };
+    return;
   }
 }
 
-function due(state: State, now: number): boolean {
-  // Future timestamps (clock moved backwards) do not suppress updates indefinitely.
-  if (state.succeededAt && now >= state.succeededAt && now - state.succeededAt < DAY) return false;
-  return !state.attemptedAt || now < state.attemptedAt || now - state.attemptedAt >= HOUR;
+// Share the time test between the read-only diagnostic and the foreground hook.
+// Later launches still need an eligible command and the exclusive per-hour claim.
+function throttle(state: State, now: number) {
+  const { attemptedAt, succeededAt } = state;
+  const successEnd = succeededAt && now >= succeededAt ? succeededAt + DAY : 0;
+  const attemptEnd = attemptedAt && now >= attemptedAt ? attemptedAt + HOUR : 0;
+  const until = Math.max(successEnd, attemptEnd);
+  if (now >= until) return;
+  return { status: successEnd >= attemptEnd ? 'cooldown' : 'backoff', until };
+}
+
+export async function automaticCheckInfo(
+  supported: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+  deps: Clock = localClock(),
+) {
+  if (!supported) return { status: 'unsupported' };
+  if (!automaticChecksEnabled(env)) return { status: 'disabled' };
+  const state = await readState(stateLocation(deps).file, deps);
+  if (!state) return { status: 'unknown' };
+  const wait = throttle(state, deps.now());
+  return {
+    status: wait?.status ?? 'eligible',
+    nextEligibleAt: wait ? new Date(wait.until).toISOString() : null,
+    lastAttemptAt: state.attemptedAt ? new Date(state.attemptedAt).toISOString() : null,
+    lastSuccessfulCheckAt: state.succeededAt ? new Date(state.succeededAt).toISOString() : null,
+    lastResult: state.lastResult ?? null,
+  };
 }
 
 /** Called by Commander preAction after validation, before a finite query runs. */
@@ -125,10 +205,7 @@ export async function maybeAutomaticUpdate(
 ): Promise<boolean> {
   if (!isAutomaticSkillSyncEligible(argv, env)) return false;
   const deps: AutomaticDependencies = {
-    fs,
-    now: Date.now,
-    stateRoot: path.join(homedir(), '.xgg', 'updates'),
-    packageRoot: fileURLToPath(new URL('../../', import.meta.url)),
+    ...localClock(),
     detect: detectInstall,
     run: runUpdate,
     syncSkills: syncInstalledSkills,
@@ -143,14 +220,10 @@ export async function maybeAutomaticUpdate(
     const skills = await synchronizeSkills(installation.packageRoot, deps.syncSkills);
     notifySkillSync(skills, deps.notify);
     if (!isAutomaticUpdateEligible(argv, env)) return false;
-    const key = createHash('sha256')
-      .update(path.resolve(deps.packageRoot))
-      .digest('hex')
-      .slice(0, 24);
-    const stateFile = path.join(deps.stateRoot, `${key}.json`);
+    const { key, file: stateFile } = stateLocation(deps);
     const now = deps.now();
     const oldState = await readState(stateFile, deps);
-    if (!due(oldState, now)) return false;
+    if (oldState && throttle(oldState, now)) return false;
     await deps.fs.mkdir(deps.stateRoot, { recursive: true, mode: 0o700 });
     // Exclusive per-hour reservation requires no stale PID lock stealing. A crashed
     // attempt naturally expires after the failure backoff. Keep reservations until aged out.
@@ -160,7 +233,7 @@ export async function maybeAutomaticUpdate(
       mode: 0o600,
     });
     const state = await readState(stateFile, deps);
-    if (!due(state, now)) return false;
+    if (state && throttle(state, now)) return false;
     const save = async (value: State) => {
       const temp = `${stateFile}.${process.pid}.tmp`;
       await deps.fs.writeFile(temp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
@@ -182,9 +255,19 @@ export async function maybeAutomaticUpdate(
         registry: env.XGG_UPDATE_REGISTRY,
         skipCurrentSkillSync: true,
       });
+      if (result.status !== 'current' && result.status !== 'updated')
+        throw new Error('Automatic update did not complete.');
       if ('skills' in result && result.skills) notifySkillSync(result.skills, deps.notify);
       // An installed update remains installed even if saving its throttle fails.
-      await save({ attemptedAt: now, succeededAt: deps.now() }).catch(() => {});
+      await save({
+        attemptedAt: now,
+        succeededAt: deps.now(),
+        lastResult: {
+          status: result.status,
+          versionBefore: currentVersion,
+          registryVersion: result.latestVersion,
+        },
+      }).catch(() => {});
       return result.status === 'updated';
     } catch {
       deps.notify(

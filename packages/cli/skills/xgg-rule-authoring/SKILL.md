@@ -3,7 +3,7 @@ name: xgg-mijia-cli
 description: XGG：米家自动化全功能。用于米家 App 和中枢网关极客版的规则编排、米极桥、设备控制、习惯学习、设备运维、摄像头告警与单帧、小爱音乐及日志排障。
 ---
 
-<!-- xgg-skill-content-build: sha256-158dc7cba6fe4104f1472a80fec487c37ba8adfda606b6bfbd51c9c53cea468f -->
+<!-- xgg-skill-content-build: sha256-9dea50d8a6314edd08a7e1de687ebacfa28aa466e6bc59fa94ed563d4d63207a -->
 
 # xgg 米家云端控制与中枢网关自动化编译器
 
@@ -34,6 +34,8 @@ description: XGG：米家自动化全功能。用于米家 App 和中枢网关�
 ## CLI 版本与更新
 
 本指南随 xgg v3.6.0 发布。`xgg update --check` 只检查，`xgg update` 检查并升级已确认的 npm 全局安装；两者不需要米家或网关认证。官方 npm 失败后尝试 npmmirror；可用 `--registry <https-url>` 或 `XGG_UPDATE_REGISTRY` 指定可信源，命令行选项优先。镜像可能延迟或不可达，必须保留结果里的来源与降级边界，不能把离线或镜像无新版表述为官方已确认最新。
+
+排查“发现新版但没有自动升级”时，先看 `xgg --version` 和 `xgg update --check`。后者立即查询，不安装也不重置自动检查时间。若有 `automaticCheck`，将 `nextEligibleAt` 从 UTC 换算到用户时区。到期后由下一条符合条件的查询触发。成功检查也可能只是确认当时已是最新。`lastResult.status` 为 `updated` 才表示那次完成升级，旧版只有 `succeededAt` 时无法据此判断。核对当时的安装版本和 npm 发布时间，不能用现在的 latest 倒推之前的版本。用户要求立即升级时，对支持的 npm 全局安装运行 `xgg update`，再核对版本和 Skill。
 
 有限前台只读命令通过命令行解析后、业务查询前会自动检查，成功检查后至少间隔 24 小时，失败后至少 1 小时。daemon、登录/扫码、logout、写操作、原始 api、持续 watch/follow、help/version 与 CI 不触发。升级后立即由新 CLI 执行本次查询，旧 CLI 不先执行业务动作，新进程跳过重复更新，因此查询只执行一次。提示只写 stderr，业务 stdout/退出码来自实际执行查询的 CLI；离线等更新失败继续原查询。不要为升级主动 logout/relogin，现有 daemon 保持会话，Agent 代码在下一次正常登录时更新。
 

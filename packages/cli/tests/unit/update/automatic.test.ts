@@ -4,6 +4,7 @@ import { Command } from 'commander';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type AutomaticDependencies,
+  automaticCheckInfo,
   isAutomaticSkillSyncEligible,
   isAutomaticUpdateEligible,
   maybeAutomaticUpdate,
@@ -25,7 +26,7 @@ function result(status = 'current'): Awaited<ReturnType<AutomaticDependencies['r
     ok: true,
     status,
     currentVersion: status === 'updated' ? '3.1.0' : CURRENT_VERSION,
-    latestVersion: '3.1.0',
+    latestVersion: status === 'updated' ? '3.1.0' : CURRENT_VERSION,
     updateAvailable: false,
     source: 'https://registry.npmjs.org',
     fallback: false,
@@ -245,6 +246,11 @@ describe('automatic update state and failure isolation', () => {
     expect(JSON.parse(h.files.get(STATE_FILE) ?? '{}')).toEqual({
       attemptedAt: h.now(),
       succeededAt: h.now(),
+      lastResult: {
+        status: 'current',
+        versionBefore: CURRENT_VERSION,
+        registryVersion: CURRENT_VERSION,
+      },
     });
     expect(h.io.mkdir).toHaveBeenCalledWith(STATE_ROOT, { recursive: true, mode: 0o700 });
     expect(h.io.rename).toHaveBeenCalledTimes(2);
@@ -555,5 +561,66 @@ describe('automatic update state and failure isolation', () => {
       throw new Error('closed stderr');
     });
     expect(await h.invoke()).toBe(true);
+  });
+});
+
+describe('read-only automatic check diagnostics', () => {
+  it('does not guess an install from a legacy success timestamp or alter state', async () => {
+    const h = harness();
+    h.files.set(STATE_FILE, JSON.stringify({ attemptedAt: h.now() - 1000, succeededAt: h.now() }));
+    expect(await automaticCheckInfo(true, {}, h.deps)).toMatchObject({
+      status: 'cooldown',
+      lastSuccessfulCheckAt: new Date(h.now()).toISOString(),
+      lastResult: null,
+      nextEligibleAt: new Date(h.now() + DAY).toISOString(),
+    });
+    expect(h.io.writeFile).not.toHaveBeenCalled();
+    expect(h.io.mkdir).not.toHaveBeenCalled();
+    expect(h.syncSkills).not.toHaveBeenCalled();
+    expect(h.run).not.toHaveBeenCalled();
+  });
+  it('does not echo untrusted state or throw on invalid timestamps', async () => {
+    const h = harness();
+    h.files.set(
+      STATE_FILE,
+      JSON.stringify({
+        attemptedAt: h.now(),
+        succeededAt: h.now(),
+        lastResult: { status: 'updated', versionBefore: 'private', registryVersion: '0.0.1' },
+      }),
+    );
+    expect((await automaticCheckInfo(true, {}, h.deps)).lastResult).toBeNull();
+    for (const raw of ['{', 'null', '{"succeededAt":1e80}']) {
+      h.files.set(STATE_FILE, raw);
+      expect(await automaticCheckInfo(true, {}, h.deps)).toEqual({ status: 'unknown' });
+    }
+  });
+  it('distinguishes unsupported installs and disabled environments from cooldowns', async () => {
+    const h = harness();
+    expect(await automaticCheckInfo(false, {}, h.deps)).toEqual({ status: 'unsupported' });
+    expect(await automaticCheckInfo(true, { CI: '1' }, h.deps)).toEqual({ status: 'disabled' });
+    expect(await automaticCheckInfo(true, { XGG_AUTO_UPDATE: '0' }, h.deps)).toEqual({
+      status: 'disabled',
+    });
+    expect(h.io.readFile).not.toHaveBeenCalled();
+    expect(await automaticCheckInfo(true, {}, h.deps)).toMatchObject({
+      status: 'eligible',
+      nextEligibleAt: null,
+    });
+  });
+});
+
+it('does not count an availability-only response as a successful automatic run', async () => {
+  const h = harness();
+  h.run.mockResolvedValue({
+    ...result('available'),
+    updateAvailable: true,
+    latestVersion: '3.1.0',
+  });
+  expect(await h.invoke()).toBe(false);
+  expect(await automaticCheckInfo(true, {}, h.deps)).toMatchObject({
+    status: 'backoff',
+    lastResult: null,
+    lastSuccessfulCheckAt: null,
   });
 });
