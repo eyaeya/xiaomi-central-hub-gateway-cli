@@ -10,7 +10,7 @@
 | cloud device snapshot | POST /miotspec/prop/get，最多 300 台、4000 属性，每批 20 个 did/siid/piid 三元组，默认 datasource 2。CloudPropertiesResult 匹配身份及值类型。设备清单、采集起止、records、gaps、unmatched 分开，无法保证全屋同一瞬间。 |
 | cloud device capabilities/control、set | 读取实时 MIoT 规格。EventSpec 补事件键。角色只有在匹配唯一属性时才能控制，按原生枚举、范围、步长校验。control 核对原值后调用 POST /miotspec/prop/set。set 兼容只写属性。一次写入，最多三次直读，分列协议回执与状态匹配。 |
 | cloud scene settings/edit/rename/delete/copy、cloud automation patch/copy | 沿用 AppSceneService 的 GetSimpleSceneList、GetSceneList、Edit、Delete。读取规则定义的存储格式，写入看 AppPatch。手动场景使用 app_version 19、edit_from 1、value_format 1。common_use、common_used_roomIds、enable_push、icon_url、手动触发器 extra_json.voice_alias.alias 分别控制显示页、通知、图标及别名。局部变更带版本确认，不变区段保留原编码；复制 scene_id 为字符串 0，停用，不继承旧创建时间。读回同家庭、类别、ID、启用、定义与保留元数据。 |
-| cloud scene run-device | 不调用整场景运行接口，只解析同一实际设备可分离、零延时的 set_properties；按顺序执行，遇到状态漂移停止。 |
+| cloud scene run-device | 不调用整场景运行接口，只解析同一实际设备可分离、零延时、protocol_type 为数字 2 的 set_properties；按顺序执行，遇到状态漂移停止。 |
 | cloud device migrate | 仅支持与新设备型号、规范相同或能由留存定义及新目录严格确认的直接引用。App 每张卡复核输入或动作。指定网关时同时读取 listRules/getRule，要求同 URN 非 ghost，走网关图校验、快照、upsertGraph 及读回。组和房间品类单列排除。失败只报告当前项和进度，不自动重放或覆盖其他修改。 |
 
 创建和完整编辑返回 duplicates、unverified。按同家庭名称或同类别可比较行为检查；设备动作顺序、参数、延时、触发、条件、时段参与，忽略展示名和循环来源时间戳。名称或行为冲突阻止提交，专用 copy 明确创建副本。不能证明任意两种异构卡等价。
@@ -39,3 +39,5 @@ GET account.xiaomi.com/pass/serviceLogin 使用已有账号会话请求 micoapi�
 `cloud speaker music status/queue` 通过 audio_id 关联元数据，nowPlaying 提供当前曲目和毫秒进度，queue 保留播放器回报的顺序及重复曲目。播放中实测 1、暂停实测 2。切歌用 ID、跳转用进度复查。外链播放可能清空队列并保留播放状态码，不能以此证明实播。
 
 实测两款音箱的播放、暂停、切歌、指定队列项、音量和进度。单台实测外部 HTTPS 音效，经使用者确认有声，原队列字段消失。不能保证恢复之前的队列。
+
+查重将触发组 express 的 0 和 1 视为任一触发（本地实测），条件组合、提交及读回比较不变。设备输入卡的展示名不参与等价判定，DID、型号、条件值仍需匹配。手动场景迁移以实际提交体核对保存元数据，忽略请求标志 edit_from。控制序列出错时 error.details 提供 completedSteps（已确认项的序号与快照）、当前 index、stage、snapshot、attempted 和剩余数量。授权异常保留云端认证域。

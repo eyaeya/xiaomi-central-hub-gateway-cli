@@ -26,7 +26,14 @@ import {
   canonicalAppValue,
   factualHash,
 } from './app.js';
-import { type SaveAudit, confirmPlan, prepareControl, reject, runControls } from './household.js';
+import {
+  type SaveAudit,
+  confirmPlan,
+  prepareControl,
+  preserveReadbackAuth,
+  reject,
+  runControls,
+} from './household.js';
 
 const icons = {
   home: 'b_home',
@@ -72,6 +79,15 @@ function manual(wire: JsonObject) {
 function manualMetadata(wire: JsonObject) {
   const { edit_from: _edit, ...rest } = wire;
   return rest;
+}
+export function sameSceneMetadata(
+  kind: 'manual' | 'automation',
+  submitted: JsonObject,
+  saved: JsonObject,
+) {
+  return kind === 'manual'
+    ? sameRetainedMetadata(manualMetadata(submitted), manualMetadata(saved))
+    : sameRetainedMetadata(submitted, saved);
 }
 function settings(wire: JsonObject) {
   const { voice } = manual(wire);
@@ -157,9 +173,13 @@ export function restoreSections(original: JsonObject, body: JsonObject) {
   }
   return body;
 }
-export function behaviorKey(wire: JsonObject) {
+export function behaviorKey(wire: JsonObject, purpose: 'readback' | 'duplicates' = 'readback') {
   const def = decoded(wire);
   def.scene_trigger = normalizeAppTriggerGroup(def.scene_trigger);
+  // C17: native App and CLI encode any-trigger with different flags.
+  // Keep the submitted flag for readback, and never relax condition logic.
+  const trigger = asObject(def.scene_trigger);
+  if (purpose === 'duplicates' && trigger?.express === 0) trigger.express = 1;
   for (const [k, key] of [
     ['scene_trigger', 'triggers'],
     ['scene_condition', 'conditions'],
@@ -178,6 +198,13 @@ export function behaviorKey(wire: JsonObject) {
         const extra = asObject(item.extra_json);
         const voice = asObject(extra?.voice_alias);
         if (voice) voice.alias = [];
+      }
+      if (key !== 'actions' && item.src === 'device') {
+        const extra = asObject(item.extra_json);
+        if (extra?.did != null) {
+          const { device_name: _display, ...identity } = extra;
+          item.extra_json = identity;
+        }
       }
       item.name = undefined;
       item.order = undefined;
@@ -204,7 +231,7 @@ export async function duplicateScenes(
   body: JsonObject,
   exclude?: string,
 ) {
-  const key = behaviorKey(body);
+  const key = behaviorKey(body, 'duplicates');
   const duplicates = [] as { id: string; name: string; reason: string; enabled?: boolean }[];
   const unverified: string[] = [];
   await api.compareScenes(homeId, (scene, wire) => {
@@ -214,7 +241,7 @@ export async function duplicateScenes(
     else if (scene.kind === kind) {
       try {
         if (!wire || wire.name !== scene.name) throw Error();
-        if (behaviorKey(wire) === key) reason = 'behavior';
+        if (behaviorKey(wire, 'duplicates') === key) reason = 'behavior';
       } catch {
         unverified.push(scene.id);
       }
@@ -268,7 +295,9 @@ export async function sceneOperation(
     try {
       if (!(await api.automationForMutation(homeId, id, false, kind)))
         return { homeId, id, deleted: true, snapshot, status: 'readback' };
-    } catch {}
+    } catch (e) {
+      preserveReadbackAuth(e, { snapshot, sceneId: id });
+    }
     throw new NotConfirmedError('Inspect exact scene before retrying deletion', {
       domain: 'cloud',
       snapshot,
@@ -513,10 +542,7 @@ export async function sceneOperation(
         actual.scene.name === body.name &&
         actual.enabled === body.enable &&
         (copy || current.createTime === actual.createTime) &&
-        sameRetainedMetadata(
-          kind === 'manual' ? manualMetadata(body) : body,
-          kind === 'manual' ? manualMetadata(actual.wire) : actual.wire,
-        ) &&
+        sameSceneMetadata(kind, body, actual.wire) &&
         behaviorKey(body) === behaviorKey(actual.wire) &&
         unchangedSections(wire, body, actual.wire) &&
         (kind !== 'manual' || factualHash(settings(body)) === factualHash(settings(actual.wire)))
@@ -532,7 +558,9 @@ export async function sceneOperation(
           definitionConfirmed: true,
         };
     }
-  } catch {}
+  } catch (e) {
+    preserveReadbackAuth(e, { snapshot, sceneId: resultId });
+  }
   throw new NotConfirmedError('Inspect scene and definition before another write', {
     domain: 'cloud',
     snapshot,
@@ -556,9 +584,12 @@ export async function partialScene(
   const controls = [];
   const skipped: number[] = [];
   for (const [index, a] of actions.entries()) {
+    if (a.type !== 0 || a.protocol_type !== 2) {
+      skipped.push(index);
+      continue;
+    }
     const payload = asObject(decodeSection(a.payload_json));
     if (
-      a.type !== 0 ||
       payload?.command !== 'set_properties' ||
       payload.did !== did ||
       payload.delay_time !== 0 ||

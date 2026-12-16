@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import samples from '../../../../../fixtures/responses/household/synthetic.json' with {
   type: 'json',
 };
+import * as catalogues from '../../../src/cloud/app-cards.js';
 import {
   AppAutomationClient,
   type AppCatalogue,
@@ -9,15 +10,19 @@ import {
   behaviorKey,
   cameraEvents,
   cameraLabels,
+  duplicateScenes,
   householdSnapshot,
   jpeg,
   localFrame,
+  migrateDevice,
   musicMessage,
   partialScene,
+  prepareControl,
   querySeries,
   replaceReferences,
   restoreSections,
   roomMove,
+  runControls,
   sceneOperation,
   verifyProperty,
 } from '../../../src/index.js';
@@ -351,3 +356,197 @@ it('keeps explicit null when clearing a previously populated section', () => {
     JSON.stringify(restoreSections({ scene_else_action: undefined }, { scene_else_action: null })),
   ).toBe('{"scene_else_action":null}');
 });
+
+it.each([1, undefined, 3])(
+  'skips non-MIoT or missing protocol %s in run-device',
+  async (protocol_type) => {
+    const { api } = fake();
+    const wire = { ...scene, scene_action: { actions: [{ ...action, protocol_type }] } };
+    vi.spyOn(api, 'automationForMutation').mockResolvedValue({ wire, revision: 'same' } as never);
+    vi.spyOn(api.devices, 'getProperty').mockResolvedValue({
+      did: 'lamp',
+      siid: 2,
+      piid: 1,
+      code: 0,
+      value: false,
+      confirmed: true,
+      status: 'ok',
+    });
+    expect(await partialScene(api, 'home', '14', 'lamp')).toMatchObject({
+      controls: [],
+      skipped: [0],
+    });
+  },
+);
+it.each(['scene_trigger', 'scene_condition'])(
+  'ignores device presentation but not identity in %s',
+  (section) => {
+    const group = section === 'scene_trigger' ? 'triggers' : 'conditions';
+    const rule = (device_name: string, did = 'sensor', value_json = 21) => ({
+      ...scene,
+      [section]: {
+        [group]: [
+          {
+            src: 'device',
+            key: 'prop.2.1',
+            extra_json: { did, model: 'test', device_name },
+            value_json,
+          },
+        ],
+      },
+    });
+    expect(behaviorKey(rule('old'))).toBe(behaviorKey(rule('new')));
+    expect(behaviorKey(rule('old'))).not.toBe(behaviorKey(rule('old', 'other')));
+    expect(behaviorKey(rule('old'))).not.toBe(behaviorKey(rule('old', 'sensor', 22)));
+  },
+);
+it.each(['read', 'snapshot', 'write', 'auth'])(
+  'retains completed steps when the next %s fails',
+  async (stage) => {
+    const { api } = fake();
+    let value = false;
+    let readsAfterWrite = 0;
+    vi.spyOn(api.devices, 'getProperty').mockImplementation(async () => {
+      if (value) readsAfterWrite++;
+      if (readsAfterWrite === 2 && stage === 'read') throw Error('read failed');
+      if (readsAfterWrite === 2 && stage === 'auth')
+        throw new AuthRequiredError('login', { domain: 'cloud' });
+      return { did: 'lamp', siid: 2, piid: 1, value, code: 0, confirmed: true, status: 'ok' };
+    });
+    const write = vi.spyOn(api.devices, 'setProperty').mockImplementation(async (_t, _p, v) => {
+      if (value && stage === 'write') throw Error('lost acknowledgement');
+      value = Boolean(v);
+      return { did: 'lamp', siid: 2, piid: 1, code: 0, confirmed: true, status: 'ok' };
+    });
+    const plans = await Promise.all(
+      [true, false].map((v) => prepareControl(api, 'home', 'lamp', 'light', v)),
+    );
+    await expect(
+      runControls(api, plans, async () => {
+        if (value && stage === 'snapshot') throw Error('save failed');
+        return value ? 'second' : 'first';
+      }),
+    ).rejects.toMatchObject({
+      ...(stage === 'auth' && { code: 'AUTH_REQUIRED' }),
+      details: {
+        domain: 'cloud',
+        completed: 1,
+        completedSteps: [{ index: 0, snapshot: 'first' }],
+        index: 1,
+        stage: stage === 'auth' ? 'read' : stage,
+        attempted: stage === 'write',
+        snapshot: stage === 'write' ? 'second' : null,
+      },
+    });
+    expect(write).toHaveBeenCalledTimes(stage === 'write' ? 2 : 1);
+  },
+);
+it.each([true, false])(
+  'confirms manual migration with saved edit_from present: %s',
+  async (echo) => {
+    const { api, transport } = fake();
+    const next = { ...device, did: 'other' };
+    const mock = vi.spyOn(catalogues, 'appCatalogue').mockResolvedValue({
+      device: next,
+      actions: new Map([['a', { saId: 7, address: { siid: 2, piid: 1 }, value: true, property }]]),
+    } as unknown as AppCatalogue);
+    try {
+      const summary = { kind: 'manual' as const, homeId: 'home', id: '14', name: scene.name };
+      vi.spyOn(api, 'home').mockResolvedValue({ id: 'home', uid: 1, name: 'sample' });
+      vi.spyOn(api, 'compareScenes').mockImplementation(async (_h, fn) => fn(summary, scene));
+      const current = { wire: scene, scene: summary, revision: 'rev', enabled: false };
+      vi.spyOn(api, 'automationForMutation').mockImplementation(
+        async () => ({ ...current }) as never,
+      );
+      transport.request.mockImplementation(async (_path, body) => {
+        const { edit_from: _edit, ...rest } = body;
+        current.wire = echo ? body : rest;
+        return { scene_id: '14' };
+      });
+      const args = [api, 'home', 'lamp', 'other', undefined, undefined] as const;
+      const preview = await migrateDevice(...args);
+      if (!('planId' in preview)) throw Error();
+      expect(preview.blockers).toEqual([]);
+      await expect(migrateDevice(...args, { id: preview.planId, save })).resolves.toMatchObject({
+        status: 'readback',
+        completed: [{ id: '14' }],
+      });
+    } finally {
+      mock.mockRestore();
+    }
+  },
+);
+
+it('compares trigger express aliases only for duplicate detection; preserves condition mode', async () => {
+  const { api } = fake();
+  const rule = (express: number, mode: number) => ({
+    ...scene,
+    scene_trigger: {
+      express,
+      triggers: [{ src: 'timer', key: 'timer.crontab', value_json: '0 30 7 * * * *' }],
+    },
+    scene_condition: { express: mode, conditions: [{ src: 'device', key: 'prop.2.1' }] },
+  });
+  vi.spyOn(api, 'compareScenes').mockImplementation(async (_home, check) => {
+    for (const mode of [0, 1])
+      check(
+        { id: String(mode), name: scene.name, homeId: 'home', kind: 'automation' },
+        rule(0, mode),
+      );
+  });
+  const result = await duplicateScenes(api, 'home', 'automation', { ...rule(1, 0), name: 'other' });
+  expect(result.duplicates.map((r) => r.id)).toEqual(['0']);
+  expect(behaviorKey(rule(0, 0))).not.toBe(behaviorKey(rule(1, 0)));
+});
+it('stops on authentication loss after room reassignment and preserves the checkpoint', async () => {
+  const { api, transport } = fake();
+  const home = {
+    id: 'home',
+    name: 'test',
+    uid: 2,
+    roomlist: [{ id: '11', name: 'room', dids: [] }],
+  };
+  const load = vi.spyOn(api, 'home').mockResolvedValue(home);
+  vi.spyOn(api.devices, 'roomAssignmentsComplete').mockResolvedValue(true);
+  const p = await roomMove(api, 'home', 'lamp', '11');
+  if (!('planId' in p)) throw Error('Expected room preview');
+  transport.request.mockImplementation(async () => {
+    load.mockRejectedValue(new AuthRequiredError('login', { domain: 'cloud' }));
+    return '';
+  });
+  await expect(
+    roomMove(api, 'home', 'lamp', '11', { id: p.planId, save: async () => 'backup' }),
+  ).rejects.toMatchObject({
+    code: 'AUTH_REQUIRED',
+    details: { stage: 'verify', domain: 'cloud', attempted: true, snapshot: 'backup' },
+  });
+  expect(load).toHaveBeenCalledTimes(3);
+});
+it.each(['delete', 'patch'] as const)(
+  'preserves authorization and write status for scene %s',
+  async (verb) => {
+    const { api, transport } = fake();
+    const load = vi.spyOn(api, 'automationForMutation').mockResolvedValue({
+      wire: scene,
+      scene: { name: scene.name },
+      enabled: false,
+      referencedBy: [],
+      revision: 'test',
+    } as never);
+    vi.spyOn(api, 'list').mockResolvedValue([]);
+    vi.spyOn(api, 'home').mockResolvedValue({ id: 'home', name: 'test', uid: 1 });
+    transport.request.mockImplementation(async () => {
+      load.mockRejectedValue(new AuthRequiredError('login', { domain: 'cloud' }));
+      return verb === 'delete' ? true : { scene_id: '14' };
+    });
+    const args = [api, 'home', 'manual', '14', '1', verb, { name: 'another' }] as const;
+    const p = await sceneOperation(...args);
+    if (!('planId' in p)) throw Error();
+    await expect(
+      sceneOperation(...args, { id: p.planId, save: async () => 'checkpoint' }),
+    ).rejects.toMatchObject({
+      code: 'AUTH_REQUIRED',
+      details: { domain: 'cloud', stage: 'verify', attempted: true, snapshot: 'checkpoint' },
+    });
+  },
+);

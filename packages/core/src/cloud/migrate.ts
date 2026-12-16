@@ -12,12 +12,7 @@ import { withResourceMutationWorkflow } from '../resources/mutation-workflow.js'
 import { AuthExpiredError, AuthRequiredError, NotConfirmedError } from '../transport/errors.js';
 import { decodeSection } from './app-actions.js';
 import { type AppCatalogue, appCatalogue, wireAppAction, wireAppInput } from './app-cards.js';
-import {
-  assertRenameDefinition,
-  sameRetainedMetadata,
-  submitAppEdit,
-  updatedAppAutomationBody,
-} from './app-write.js';
+import { assertRenameDefinition, submitAppEdit, updatedAppAutomationBody } from './app-write.js';
 import {
   type AppAutomationClient,
   type JsonObject,
@@ -26,7 +21,7 @@ import {
   factualHash,
 } from './app.js';
 import { type SaveAudit, confirmPlan, reject } from './household.js';
-import { restoreSections } from './scene-ops.js';
+import { restoreSections, sameSceneMetadata } from './scene-ops.js';
 
 const keys = [
   'scene_action',
@@ -290,7 +285,7 @@ export async function migrateDevice(
             saved.scene.name !== current.scene.name ||
             saved.enabled !== current.enabled ||
             saved.createTime !== current.createTime ||
-            !sameRetainedMetadata(current.wire, saved.wire) ||
+            !sameSceneMetadata(kind, body, saved.wire) ||
             !isDeepStrictEqual(output, sections(saved.wire))
           )
             reject('Migration readback mismatch');

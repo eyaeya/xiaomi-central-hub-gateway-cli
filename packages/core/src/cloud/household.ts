@@ -21,6 +21,18 @@ import type { CloudSnapshotInput } from './snapshot.js';
 function preserveAuth(e: unknown) {
   if (e instanceof AuthRequiredError || e instanceof AuthExpiredError) throw e;
 }
+export function preserveReadbackAuth(error: unknown, evidence: Record<string, unknown>) {
+  if (!(error instanceof AuthRequiredError || error instanceof AuthExpiredError)) return;
+  const details = {
+    ...error.details,
+    ...evidence,
+    domain: 'cloud',
+    stage: 'verify',
+    attempted: true,
+  };
+  if (error instanceof AuthExpiredError) throw new AuthExpiredError(error.message, details);
+  throw new AuthRequiredError(error.message, details);
+}
 export type SaveAudit = (entry: CloudSnapshotInput) => Promise<string | null>;
 export function reject(message: string): never {
   throw new ConfigError(message, { domain: 'cloud' });
@@ -34,6 +46,7 @@ export async function verifyProperty(
   property: PropertySelector,
   value: unknown,
   readable: boolean,
+  write?: { snapshot: string | null; ack: { code: number; confirmed: boolean } },
 ) {
   if (!readable) return { state: 'not-readable' } as const;
   for (const delay of [0, 400, 1000]) {
@@ -49,7 +62,13 @@ export async function verifyProperty(
             source: 'device',
           } as const;
       }
-    } catch {
+    } catch (error) {
+      if (write)
+        preserveReadbackAuth(error, {
+          snapshot: write.snapshot,
+          acknowledgement: { code: write.ack.code, confirmed: write.ack.confirmed },
+        });
+      preserveAuth(error);
       break;
     }
   }
@@ -127,7 +146,9 @@ export async function roomMove(
       const after = await read();
       if (after.owner === owner && after.fromRoomId === roomId && after.model === plan.model)
         return { ...plan, changed, snapshot, acknowledged, status: 'readback' };
-    } catch {}
+    } catch (e) {
+      preserveReadbackAuth(e, { snapshot, acknowledged });
+    }
   }
   throw new NotConfirmedError('Room change unconfirmed; inspect the device before retrying', {
     domain: 'cloud',
@@ -241,43 +262,61 @@ export async function runControls(
   save: SaveAudit,
 ) {
   const results = [];
-  for (const plan of plans) {
+  const completedSteps: { index: number; snapshot: string | null }[] = [];
+  for (const [index, plan] of plans.entries()) {
     const { homeId, did, property: p, value } = plan;
     const target = { homeId, did };
     const prop = { siid: p.siid, piid: p.piid };
-    const observed = await api.devices.getProperty(target, prop, { source: 'device' });
-    const before = observed.value;
-    const prior = plans
-      .slice(0, results.length)
-      .reverse()
-      .find((q) => q.property.selector === p.selector && q.did === did);
-    if (
-      observed.code !== 0 ||
-      before === undefined ||
-      before !== (prior ? prior.value : plan.before)
-    )
-      throw new NotConfirmedError('Device state drifted; sequence stopped', {
-        domain: 'cloud',
-        completed: results.length,
-      });
-    const snapshot = await save({
-      operation: 'device.control',
-      target,
-      before,
-      request: { ...prop, value },
-    });
+    let stage: 'read' | 'snapshot' | 'write' | 'verify' = 'read';
+    let snapshot: string | null = null;
     try {
+      const observed = await api.devices.getProperty(target, prop, { source: 'device' });
+      const before = observed.value;
+      const prior = plans
+        .slice(0, index)
+        .reverse()
+        .find((q) => q.property.selector === p.selector && q.did === did);
+      if (
+        observed.code !== 0 ||
+        before === undefined ||
+        before !== (prior ? prior.value : plan.before)
+      )
+        throw new NotConfirmedError('Device state drifted; sequence stopped');
+      stage = 'snapshot';
+      snapshot = await save({
+        operation: 'device.control',
+        target,
+        before,
+        request: { ...prop, value },
+      });
+      stage = 'write';
       const ack = await api.devices.setProperty(target, prop, value);
+      stage = 'verify';
       const verification = await verifyProperty(api.devices, target, prop, value, true);
       results.push({ ack, verification, snapshot });
       if (verification.state !== 'matched') break;
+      completedSteps.push({ index, snapshot });
     } catch (e) {
-      preserveAuth(e);
-      throw new NotConfirmedError('Control sequence stopped; inspect before retrying', {
+      const details = {
         domain: 'cloud',
+        index,
+        stage,
         snapshot,
-        completed: results.length,
-      });
+        completed: completedSteps.length,
+        completedSteps,
+        attempted: stage === 'write' || stage === 'verify',
+        remaining: plans.length - index - 1,
+      };
+      if (e instanceof AuthRequiredError)
+        throw new AuthRequiredError(e.message, { ...e.details, ...details });
+      if (e instanceof AuthExpiredError)
+        throw new AuthExpiredError(e.message, { ...e.details, ...details });
+      throw new NotConfirmedError(
+        e instanceof NotConfirmedError
+          ? e.message
+          : 'Control sequence stopped; inspect completed steps before retrying',
+        details,
+      );
     }
   }
   return {

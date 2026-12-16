@@ -16,7 +16,7 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.5.4 发布。`AppAutomationClient.history()` 按设备标识排序分批，在多设备空首页时逐台复查。自动化开关动作的数字目标通过 `roundedTarget` 提供近似值。规则归属请核对 `records` 和 `unmatchedCandidates`，覆盖缺口见 `gaps`。云端设备属性和动作选择器兼容首尾空白。
+本包随 xgg v3.6.0 发布。新增家庭批读、历史序列、手动场景与自动化局部维护、设备迁移、音乐队列及摄像头单帧接口。直接取帧依赖本机 FFmpeg。控制序列中断后检查 error.details.completedSteps 与当前步骤，避免重复写入。
 
 ## 包内容
 

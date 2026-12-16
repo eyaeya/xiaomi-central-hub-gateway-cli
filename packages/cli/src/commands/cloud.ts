@@ -235,7 +235,10 @@ physical execution. Cloud action snapshots are audit records, not rollback backu
       }
       const checkpoint = await snapshot(opts, 'device.set', target, { ...property, value }, before);
       const result = await api.setProperty(target, property, value);
-      const verification = await verifyProperty(api, target, property, value, readable);
+      const verification = await verifyProperty(api, target, property, value, readable, {
+        snapshot: checkpoint,
+        ack: result,
+      });
       output({ snapshot: checkpoint, result, verification }, opts);
     }),
   );

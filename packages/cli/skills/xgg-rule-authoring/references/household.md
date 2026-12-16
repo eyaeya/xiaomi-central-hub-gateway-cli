@@ -4,7 +4,7 @@
 
 ## 写入流程
 
-设备换房、control、迁移、局部场景执行、场景或规则 create/edit/rename/delete/copy/patch 均先 `--dry-run`。向用户列出家庭、目标设备或规则 ID、变更前后、影响范围、启用状态、跳过项和恢复办法。获得该范围明确授权后，用同一参数、同一文件，去掉 `--dry-run` 并加 `--apply --confirm-plan-id "$PLAN_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。automation enable/disable、scene run、device set/action 和音乐控制会立即执行，不接受计划参数。使用工作区内私有快照目录，妥善保护家庭日志。计划失效需重新预览。状态未知时查原 ID、同名候选和设备实况，禁止自动重发。
+设备换房、control、迁移、局部场景执行、场景或规则 create/edit/rename/delete/copy/patch 均先 `--dry-run`。向用户列出家庭、目标设备或规则 ID、变更前后、影响范围、启用状态、跳过项和恢复办法。获得该范围明确授权后，用同一参数、同一文件，去掉 `--dry-run` 并加 `--apply --confirm-plan-id "$PLAN_ID" --snapshots-dir "$SNAPSHOTS_DIR"`。automation enable/disable、scene run、device set/action 和音乐控制会立即执行，不接受计划参数。使用工作区内私有快照目录，妥善保护家庭日志。计划失效需重新预览。状态未知时查原 ID、同名候选和设备实况，禁止自动重发。若授权在核验阶段失效（stage 为 verify），按错误域恢复会话后只读核查，不要重新执行写命令。迁移中网关会话失效时重新登录对应中枢。
 
 ## 设备换房、全屋快照、语义控制
 
@@ -61,7 +61,7 @@ xgg cloud automation copy "$RULE_ID" --home-id "$HOME_ID" --name "定时副本" 
 
 - create 预览检查 duplicates，同名或已识别的等价行为先核对，优先复用。unverified 表示无法比较。确实要同配置副本才 copy。跨侧近似冲突另查 diagnose。
 - 删除前核对 referencedBy，逐一说明失效风险，单独确认删除，不能承诺能按原 ID 恢复。读回检查 status、definitionConfirmed、enabled 和 settings。变更不等于执行。
-- 仅指定设备执行时用 run-device，只下发可独立读取、可写、无延时的直接属性卡。确认 controls、skipped 和原顺序。不能代替完整场景，不自动退回 scene run。跳过设备组、嵌套、厂商动作、循环成员和通知等。出现不匹配或中断时核查已执行项。
+- 仅指定设备执行时用 run-device，只下发可独立读取、可写、无延时的直接属性卡。确认 controls、skipped 和原顺序。不能代替完整场景，不自动退回 scene run。跳过设备组、嵌套、厂商动作、循环成员和通知等。出现不匹配或中断时核查已执行项。出错看 `error.details.completedSteps` 的已完成序号和快照，按 index、stage、snapshot 和 attempted 核对当前项。序号对应 controls，从 0 开始。attempted 只说明已进入写入阶段，不能证明设备执行。不要整段重放。
 
 ## 更换损坏设备
 
