@@ -350,7 +350,11 @@ function specificity(r: HintRule): number {
 }
 
 export function lookupHint(code: string, command: string, message?: string): string {
-  if (command.startsWith('cloud.') && !command.startsWith('cloud.gateway.')) {
+  if (
+    command.startsWith('cloud.') &&
+    !command.startsWith('cloud.gateway.') &&
+    command !== 'cloud.migrate'
+  ) {
     return lookupCloudHint(code);
   }
   const matches = HINTS.filter((r) => {
@@ -409,20 +413,28 @@ export interface ErrorJson {
 export function formatErrorJson(err: unknown): ErrorJson {
   const command = (err as { __xggCmd?: string }).__xggCmd ?? '*';
   if (err instanceof XggError) {
+    const hint =
+      err.details?.domain === 'update'
+        ? String(
+            err.details.hint ??
+              'Run xgg update --help; check the update registry and installation permissions.',
+          )
+        : err.details?.domain === 'cloud'
+          ? lookupCloudHint(err.code, err.details?.reason)
+          : lookupHint(err.code, command, err.message);
+    const interruption =
+      (err.code === 'AUTH_EXPIRED' || err.code === 'AUTH_REQUIRED') &&
+      (err.details?.attempted === true ||
+        Number(err.details?.completed) > 0 ||
+        (Array.isArray(err.details?.completed) && err.details.completed.length > 0));
     return {
       ok: false,
       error: {
         code: err.code,
         message: err.message,
-        hint:
-          err.details?.domain === 'update'
-            ? String(
-                err.details.hint ??
-                  'Run xgg update --help; check the update registry and installation permissions.',
-              )
-            : err.details?.domain === 'cloud'
-              ? lookupCloudHint(err.code, err.details?.reason)
-              : lookupHint(err.code, command, err.message),
+        hint: interruption
+          ? `${hint} After login, inspect the state and completed steps using read-only commands; do not repeat the write.`
+          : hint,
         details: err.details,
       },
     };

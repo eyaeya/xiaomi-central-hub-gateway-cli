@@ -98,3 +98,24 @@ test('npm authorization checks cannot upload either package', async () => {
     );
   }
 });
+
+test('build refuses synchronized source and Skill duplicates without removing either file', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'xgg-copy-'));
+  const { rm } = await import('node:fs/promises');
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const sub of ['src/cloud', 'tests/unit/cloud', 'skills/guide/references']) {
+    const folder = join(root, sub);
+    await mkdir(folder, { recursive: true });
+    const extension = sub.startsWith('skills') ? 'md' : 'ts';
+    const file = join(folder, `sample.${extension}`);
+    const copy = join(folder, `sample 2.${extension}`);
+    await writeFile(file, 'new');
+    await writeFile(copy, 'old');
+    const result = spawnSync(process.execPath, [cleanScript], { cwd: root, encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /duplicate package input/);
+    assert.equal(await readFile(file, 'utf8'), 'new');
+    assert.equal(await readFile(copy, 'utf8'), 'old');
+    await rm(copy);
+  }
+});

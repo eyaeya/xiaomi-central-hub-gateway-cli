@@ -4,6 +4,7 @@ import {
   NetworkError,
   cloudLogout,
   cloudStatus,
+  verifyProperty,
   writeCloudSnapshot,
 } from '@eyaeya/xgg-core';
 import { Command } from 'commander';
@@ -12,6 +13,7 @@ import { emit } from '../output.js';
 import { assertAgentModeOrSnapshotsDir } from './_mutation-guard.js';
 import { attachCloudApp } from './cloud-app.js';
 import { cloudGatewayCommand } from './cloud-gateway.js';
+import { attachHousehold } from './cloud-household.js';
 import { cloudLoginCommand, removeCloudLoginQr } from './cloud-login.js';
 import {
   type CloudOpts,
@@ -211,6 +213,7 @@ physical execution. Cloud action snapshots are audit records, not rollback backu
       const selectedDevice = await api.resolveDevice(selector);
       const target = { did: selectedDevice.did, ...(opts.homeId ? { homeId: opts.homeId } : {}) };
       let before: unknown;
+      let readable = true;
       try {
         const previous = await api.getProperty(target, property, { source: 'device' });
         if (previous.code !== 0 || previous.value === undefined) {
@@ -227,11 +230,16 @@ physical execution. Cloud action snapshots are audit records, not rollback backu
         ) {
           throw error;
         }
+        readable = false;
         before = { unavailable: 'property-not-readable' };
       }
       const checkpoint = await snapshot(opts, 'device.set', target, { ...property, value }, before);
       const result = await api.setProperty(target, property, value);
-      output({ snapshot: checkpoint, result }, opts);
+      const verification = await verifyProperty(api, target, property, value, readable, {
+        snapshot: checkpoint,
+        ack: result,
+      });
+      output({ snapshot: checkpoint, result, verification }, opts);
     }),
   );
   mutationFlags(
@@ -333,6 +341,7 @@ physical execution. Cloud action snapshots are audit records, not rollback backu
       }),
     );
   const speaker = cloud.command('speaker').description('XiaoAI voice instructions and speech');
+  attachHousehold(cloud, device, speaker);
   for (const kind of ['run', 'play'] as const) {
     const speakerCommand = mutationFlags(
       deviceFlags(speaker.command(kind)).requiredOption(

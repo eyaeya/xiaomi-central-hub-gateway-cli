@@ -58,3 +58,36 @@ Mi Home App card and scene request shapes were informed by
 (GPL-3.0-or-later). Additional protocol observations for lifecycle operations
 were compared with [Feiyudevs/MiHomeHub](https://github.com/Feiyudevs/MiHomeHub)
 (GPL-3.0). The corresponding xgg implementation is licensed GPL-3.0-or-later.
+
+## Single-frame camera interoperability
+
+The TypeScript implementation references the MISS and CS2 formats documented
+by [AlexxIT/go2rtc](https://github.com/AlexxIT/go2rtc/tree/4cc3caf320d0f5eb86be030d582fc65bffa5d6e2/pkg/xiaomi)
+and the [MiHomeHub CS2 relay patch](https://github.com/Feiyudevs/MiHomeHub/blob/c1696300af2df6425d16b5d6091975b0b868e16b/Assets/camera/go2rtc-mihomehub.patch)
+(Feiyu, GPL v3). No upstream program or Go binary is bundled. TweetNaCl.js
+1.0.3 (public domain) supplies box key precomputation. FFmpeg is invoked as
+a separate user-installed executable and is not distributed with this package.
+
+go2rtc license notice
+
+MIT License
+
+Copyright (c) 2022 Alexey Khit
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

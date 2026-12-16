@@ -315,7 +315,7 @@ async function accountJson(
   }
 }
 
-function accountCookie(credentials: CloudCredentials): string {
+export function accountCookie(credentials: CloudCredentials): string {
   return [
     ['deviceId', credentials.deviceId],
     ['pass_o', credentials.pass_o],

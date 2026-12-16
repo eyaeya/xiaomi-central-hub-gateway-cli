@@ -1,6 +1,6 @@
 {
   "name": "@eyaeya/xgg-core",
-  "version": "3.5.4",
+  "version": "3.6.0",
   "description": "Core library for Xiaomi Home cloud device control and local Central Hub automation",
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@noble/secp256k1": "^2.1.0",
+    "tweetnacl": "1.0.3",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
   },

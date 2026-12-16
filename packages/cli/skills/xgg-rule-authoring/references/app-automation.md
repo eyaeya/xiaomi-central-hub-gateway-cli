@@ -1,5 +1,8 @@
 # 米家 App 自动化
 
+局部改规则、手动场景维护、行为查重、复制、单设备执行及迁移见 [家庭运维](household.md)。自动化 patch 保留未指定区段，edit 替换完整定义。
+
+
 这份指南面向只安装了 npm 版 `xgg` 与本 Skill 的 Agent。先检查 `xgg cloud automation --help`。新建语法从 `xgg 3.4.0` 起适用。编辑、改名、删除和按设备角色排障使用 `xgg 3.5.0` 或更高版本。需要填写 JSON 时，打开 [App 规则输入与示例](app-rule-schema.md)。
 
 ## 选定创建目标

@@ -2,6 +2,7 @@
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { duplicateScenes } from '@eyaeya/xgg-core';
 import {
   AppAutomationClient,
   ConfigError,
@@ -35,9 +36,10 @@ import {
 } from '../agent-hints.js';
 import { emit } from '../output.js';
 import { assertAgentModeOrSnapshotsDir } from './_mutation-guard.js';
+import { attachScenes } from './cloud-household.js';
 import { type CloudOpts, positiveInteger, runtimeOptions } from './cloud-options.js';
 
-interface AppOptions extends CloudOpts {
+export interface AppOptions extends CloudOpts {
   homeId: string;
   name: string;
   did?: string;
@@ -95,13 +97,13 @@ export function appClient(command: Command) {
 function home(cmd: Command) {
   return cmd.requiredOption('--home-id <id>', 'explicit Mi Home household');
 }
-function mutation(cmd: Command) {
+export function mutation(cmd: Command) {
   return cmd
     .option('--snapshots-dir <path>', 'private cloud snapshots')
     .option('--no-snapshot', 'skip snapshot outside Agent mode');
 }
 
-function prewrite(opts: AppOptions) {
+export function prewrite(opts: AppOptions) {
   const guard = assertAgentModeOrSnapshotsDir(opts);
   return async (input: Parameters<typeof writeCloudSnapshot>[0]) =>
     guard.snapshotEnabled
@@ -112,7 +114,7 @@ function prewrite(opts: AppOptions) {
       : null;
 }
 
-function appWriteLease<T>(homeId: string, write: () => Promise<T>) {
+export function appWriteLease<T>(homeId: string, write: () => Promise<T>) {
   const path = join(homedir(), '.xgg', 'cloud-operation-locks', factualHash(homeId));
   return new HabitLearningStudyStore({ path, lockTimeoutMs: 35000 }).withLock(write);
 }
@@ -121,14 +123,14 @@ function output(value: object, opts: AppOptions) {
   emit({ ok: true, source: 'app', ...value }, { pretty: opts.pretty === true });
 }
 
-function appPlanFlags(command: Command, apply: string) {
+export function appPlanFlags(command: Command, apply: string) {
   return command
     .option('--dry-run', 'prepare without writing (the default)')
     .option('--apply', apply)
     .option('--confirm-plan-id <sha256>', 'plan ID from the reviewed preview');
 }
 
-function assertAppPlanFlags(opts: AppOptions) {
+export function assertAppPlanFlags(opts: AppOptions) {
   if ((opts.apply && opts.dryRun) || Boolean(opts.apply) !== Boolean(opts.confirmPlanId))
     throw new ConfigError('Use --dry-run or --apply with --confirm-plan-id');
 }
@@ -174,11 +176,24 @@ function attachAuthoring(
           verb === 'edit'
             ? prepareAppAutomationEdit(client, opts.homeId, String(args[0]), raw, actor, options)
             : prepareAppScene(client, opts.homeId, kind, raw, actor, options);
-        const result = save
-          ? await appWriteLease(opts.homeId, async () =>
-              applyAppScene(client, await prepare(), opts.confirmPlanId ?? '', save),
-            )
-          : appPlanPreview(await prepare());
+        const execute = async () => {
+          const plan = await prepare();
+          const check = await duplicateScenes(
+            client,
+            opts.homeId,
+            kind,
+            plan.body,
+            plan.edit?.sceneId,
+          );
+          if (!save) return { ...appPlanPreview(plan), ...check };
+          if (check.duplicates.length)
+            throw new ConfigError('Duplicate scene; inspect preview or use explicit copy', {
+              domain: 'cloud',
+              duplicates: check.duplicates,
+            });
+          return applyAppScene(client, plan, opts.confirmPlanId ?? '', save);
+        };
+        const result = save ? await appWriteLease(opts.homeId, execute) : await execute();
         output(result, opts);
       }),
     );
@@ -257,6 +272,7 @@ export function attachCloudApp(cloud: Command, scene: Command, device: Command) 
   }
   attachAuthoring(automation, 'automation', 'edit');
   attachIdentityChanges(automation);
+  attachScenes(scene, automation);
   home(automation.command('logs'))
     .requiredOption('--since <time>', 'start time (ISO timestamp or epoch seconds)')
     .option('--until <time>', 'end time (defaults to now)')

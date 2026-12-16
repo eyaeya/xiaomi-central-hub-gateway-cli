@@ -85,6 +85,40 @@ describe('cloud CLI', () => {
   });
   const run = (args: string[]) => cloudCommand().exitOverride().parseAsync(args, { from: 'user' });
 
+  it('distinguishes a write acknowledgement from expired authorization during verification', async () => {
+    mocks.api.getProperty
+      .mockResolvedValueOnce({ code: 0, value: false })
+      .mockRejectedValueOnce(new AuthRequiredError('login', { domain: 'cloud' }));
+    const error = await run([
+      'device',
+      'set',
+      '--did',
+      'test-device',
+      '--property',
+      'on',
+      '--value',
+      'true',
+    ]).catch((e) => e);
+    expect(errorToExit(error).code).toBe(3);
+    const failure = formatErrorJson(error).error;
+    expect(failure.details).toMatchObject({
+      domain: 'cloud',
+      stage: 'verify',
+      attempted: true,
+      snapshot: '/private/cloud/operation.json',
+      acknowledgement: { code: 1, confirmed: false },
+    });
+    expect(failure.hint).toContain('do not repeat');
+    expect(mocks.api.setProperty).toHaveBeenCalledTimes(1);
+  });
+  it('routes gateway and cloud migration authorization separately', () => {
+    const hint = (details: Record<string, unknown>) =>
+      formatErrorJson(
+        Object.assign(new AuthRequiredError('login', details), { __xggCmd: 'cloud.migrate' }),
+      ).error.hint;
+    expect(hint({ source: 'gateway' })).toContain('cloud gateway login');
+    expect(hint({ domain: 'cloud', source: 'app' })).toContain('cloud login --wait');
+  });
   it('lists devices without gateway configuration and inherits auth options', async () => {
     mocks.api.listDevices.mockResolvedValue([{ did: 'test-device', name: 'Test light' }]);
     await run([

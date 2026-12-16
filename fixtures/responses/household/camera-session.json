@@ -1,0 +1,6 @@
+{
+  "vendor": {"vendor": 4, "vendor_params": {"p2p_id": "TEST-12-DEMO", "init_string": "ABCD"}},
+  "public_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "sign": "synthetic",
+  "login": {"result": "success"}
+}
