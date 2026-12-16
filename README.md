@@ -86,6 +86,6 @@ cat "$XGG_SKILL_DIR/references/installation.md"
 
 ### 检查与升级
 
-日常查询保留自动升级和 Skill 同步。需要核对时用 `xgg update --check`。更新后重新读取本机 Skill 和当前任务参考。
+日常查询会自动检查更新并同步 Skill。用 `xgg update --check` 查看新版和下次可检查时间。想立即升级时，让 Agent 运行 `xgg update`，再重新读取本机 Skill。
 
 Copyright (C) 2026 不系 (@eyaeya)
