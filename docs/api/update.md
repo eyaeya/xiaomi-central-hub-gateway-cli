@@ -84,3 +84,31 @@ Patch 3.2.2 discovery clarification: generic home/XDG children require positive
 directory/link evidence for their skills root. Inaccessible unrelated application
 configuration is not a failed Skill. Known Agent roots, explicit paths, and errors
 after observing a generic skills root remain reportable; no user permissions change.
+
+## Foreground check diagnostics
+
+`xgg update --check` queries the selected registry now, independently of the
+foreground timer. It installs nothing, does not synchronize Skills, and does not
+write a claim, reset the timer or schedule an update. The existing top-level
+`currentVersion`, `latestVersion`, `source` and `freshness` describe this explicit
+check. `checkOnly: true` and `automaticCheck` provide additional context.
+When a newer version is available on a supported npm global installation, the
+hint points to `xgg update` for an immediate upgrade. Keep any explicit registry
+override when doing so.
+
+| automaticCheck field | Meaning |
+| --- | --- |
+| status | `cooldown` after a successful automatic check, `backoff` after an attempt with no newer success, `eligible` if no timer blocks a qualifying read, `disabled` for a suppressed environment, `unsupported` for other installation types, `unknown` for an unreadable record |
+| lastAttemptAt | Start of the last automatic attempt for this installation |
+| lastSuccessfulCheckAt | Completion of the last successful automatic check, including checks that required no installation |
+| lastResult | Outcome of that successful check with `status` (`current` or `updated`), `versionBefore` and `registryVersion`. Null for legacy time-only records or no known result. A previous success remains visible during a later failure backoff. |
+| nextEligibleAt | Earliest instant allowed by the timers. Null if already eligible. All dates use ISO 8601 UTC. Timing fields may be absent when the status cannot be determined or automation is disabled. |
+
+A successful check starts a rolling 24-hour cooldown at completion. An unsuccessful
+attempt keeps the one-hour backoff from its start. Only a subsequent eligible
+foreground command can trigger another lookup, subject to concurrent reservations.
+Managed local Skills can still be repaired from the installed package during
+cooldown. Neither an npm install exit code nor `succeededAt` alone proves a CLI
+upgrade. Check the active binary version, activation result, and Skill separately.
+Compare the package publication timestamp with the time of the original lookup
+before interpreting an older tarball as a version-selection error.

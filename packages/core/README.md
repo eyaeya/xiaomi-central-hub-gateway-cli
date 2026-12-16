@@ -16,7 +16,9 @@ npm install @eyaeya/xgg-core
 
 GitHub 仓库：[eyaeya/xiaomi-central-hub-gateway-cli](https://github.com/eyaeya/xiaomi-central-hub-gateway-cli)。
 
-本包随 xgg v3.6.0 发布。新增家庭批读、历史序列、手动场景与自动化局部维护、设备迁移、音乐队列及摄像头单帧接口。直接取帧依赖本机 FFmpeg。控制序列中断后检查 error.details.completedSteps 与当前步骤，避免重复写入。
+本包随 xgg v3.6.1 发布，与 CLI 版本保持一致。本次更新改进 CLI 的自动升级诊断，Core 业务接口保持不变。
+
+自 v3.6.0 起支持家庭批读、历史序列、手动场景与自动化局部维护、设备迁移、音乐队列及摄像头单帧接口。直接取帧依赖本机 FFmpeg。控制序列中断后检查 error.details.completedSteps 与当前步骤，避免重复写入。
 
 ## 包内容
 
