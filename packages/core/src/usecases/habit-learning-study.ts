@@ -643,9 +643,20 @@ async function syncDirectory(path: string): Promise<void> {
   let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
   try {
     handle = await fs.open(path, privateOpenFlags('directory-read'));
-    await handle.sync();
+    try {
+      await handle.sync();
+    } catch (error) {
+      if (
+        !hasErrorCode(error, 'EINVAL') &&
+        !hasErrorCode(error, 'EISDIR') &&
+        !hasErrorCode(error, 'ENOTSUP') &&
+        !hasErrorCode(error, 'EPERM')
+      ) {
+        throw error;
+      }
+    }
   } finally {
-    await handle?.close();
+    await handle?.close().catch(() => {});
   }
 }
 

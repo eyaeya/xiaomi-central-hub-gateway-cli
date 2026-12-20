@@ -42,9 +42,9 @@ HTTPS 与米家授权沿用 [cloud.md](cloud.md)。下面接口均在明确选�
 
 ### 设备卡片目录
 
-每个动作、触发和条件条目带有 `dialect: "miot" | "vendor"` 与 `parameterized`。后者为 `true` 时是只读卡，写入将拒绝。厂商动作只有目录明确给出标量或 `null`，且没有插件、动态属性或不透明附加参数时才可写。命名事件只允许目录声明的 `value_type: 5` 和空串值。命名属性的值域未标定，保留为只读。
+每个动作、触发和条件条目带有 `dialect: "miot" | "vendor"` 与 `parameterized`。后者为 `true` 时是只读卡，写入将拒绝。厂商动作只有目录明确给出标量或 `null`，且没有插件、动态属性或不透明附加参数时才可写；例外是已验证的厂商音箱播报卡（`plug_id: "action_tts"`）：`command: "tts"` 且目录 `value: null` 编码为 `value: [text]`，`command: "tts" | "act_player_tts"` 且目录 `value` 为非空占位串时编码为 `value: text` 并保留 `plug_id: "action_tts"`。命名事件只允许目录声明的 `value_type: 5` 和空串值。命名属性的值域未标定，保留为只读。
 
-沿用 `{did, cardId}`，写厂商固定值卡时使用目录值。动作编码保留 `protocol_type: 1` 和 `id = sa_id`，命令去掉设备型号前缀。命名事件写入同一协议的 `key`、`sc_id` 和原始空串。未建模的标准参数卡也标为只读。已有 MIoT 规格校验通过的虚拟事件、文字动作及值域卡继续沿用原有编译和校验。
+沿用 `{did, cardId}`，写厂商固定值卡时使用目录值；写厂商音箱播报卡时传入 `inputs: ["播报内容"]`（去空白非空，上限 500 字符）。动作编码保留 `protocol_type: 1` 和 `id = sa_id`，命令去掉设备型号前缀。命名事件写入同一协议的 `key`、`sc_id` 和原始空串。未建模的标准参数卡以及未标定第二参数的厂商 `custom_directives` 卡继续标为只读。已有 MIoT 规格校验通过的虚拟事件、文字动作（`play-text` 支持 `plug_id: "SceneTTS" | "action_tts"`、`execute-text-directive` 支持 `plug_id: "action_custom_directives" | "act_custom_directives"`，均兼容空 `in: []` 或占位模板）及值域卡继续沿用原有编译和校验。
 
 创建继续从同家庭、同设备的目录计算 `cardId`。写前快照的 `request.cardEvidence` 保存所用卡的目录原项。快照保留原始字段类型，预览只展示编译后的定义。写后核对厂商动作的协议、编号、命令和取值。
 

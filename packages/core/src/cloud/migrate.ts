@@ -95,7 +95,20 @@ export function replaceReferences(wire: JsonObject, old: string, catalogue: AppC
           try {
             const selected =
               c.dialect === 'vendor'
-                ? {}
+                ? 'textEncoding' in c
+                  ? {
+                      inputs:
+                        c.textEncoding === 'array'
+                          ? Array.isArray(test.value) &&
+                            test.value.length === 1 &&
+                            typeof test.value[0] === 'string'
+                            ? [test.value[0]]
+                            : undefined
+                          : typeof test.value === 'string'
+                            ? [test.value]
+                            : undefined,
+                    }
+                  : {}
                 : c.range
                   ? { value: v?.value as number }
                   : c.fields
@@ -108,7 +121,13 @@ export function replaceReferences(wire: JsonObject, old: string, catalogue: AppC
                       }
                     : {};
             const built = wireAppAction(catalogue, { cardId, ...selected }, 1, '').payload_json;
-            return built.command === test.command && isDeepStrictEqual(built.value, test.value);
+            return (
+              built.command === test.command &&
+              isDeepStrictEqual(built.value, test.value) &&
+              (!(c.dialect === 'vendor' && 'plugId' in c && c.plugId) ||
+                built.plug_id === test.plug_id ||
+                test.plug_id === undefined)
+            );
           } catch {
             return false;
           }

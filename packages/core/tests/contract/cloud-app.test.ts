@@ -34,6 +34,7 @@ const contracts = {
   'details-sustained-toggle': AppSceneDetails,
   history: AppHistory,
   tca: AppTca,
+  'tca-speaker-tts': AppTca,
   'tca-vendor-cards': AppTca,
   edit: AppSceneAck,
   delete: AppSceneDeleteAck,
@@ -247,5 +248,31 @@ describe('Mi Home App synthetic response contracts', () => {
       key: 'prop.demo.switch.sample.4102',
       value_type: 99,
     });
+  });
+  it('validates vendor and MIoT speaker TTS and directive catalogue shapes', () => {
+    const raw = JSON.parse(
+      readFileSync(new URL('tca-speaker-tts-synthetic.json', fixtures), 'utf8'),
+    );
+    const groups = AppTca.parse(raw).TCA_list.model_TCA_list;
+    const vendorActions = groups[0]?.value?.action_list ?? [];
+    const miotActions = groups[1]?.value?.action_list ?? [];
+    expect(AppTcaVendorAction.parse(vendorActions[0])).toMatchObject({
+      sa_id: 3202,
+      payload: { command: 'demo.speaker.vendor.tts', value: null },
+    });
+    expect(AppTcaVendorAction.parse(vendorActions[1])).toMatchObject({
+      sa_id: 2395,
+      payload: { command: 'demo.speaker.vendor.act_player_tts', value: 'action_tts' },
+    });
+    expect(AppTcaVendorAction.parse(vendorActions[2])).toMatchObject({
+      sa_id: 3212,
+      payload: { command: 'demo.speaker.vendor.custom_directives' },
+    });
+    expect(vendorActions.map((row) => asObject(asObject(row)?.payload)?.plug_id)).toEqual([
+      'action_tts',
+      'action_tts',
+      'action_custom_directives',
+    ]);
+    expect(miotActions).toHaveLength(4);
   });
 });

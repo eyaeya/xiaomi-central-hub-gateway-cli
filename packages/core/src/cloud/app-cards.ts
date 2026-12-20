@@ -34,15 +34,25 @@ interface MiotActionCard extends ActionCardIdentity {
   fields?: ValueField[];
   virtual?: true;
 }
-type Dialect = 'miot' | 'vendor';
-type ActionCard =
-  | MiotActionCard
+type VendorActionCard =
   | (ActionCardIdentity & {
       dialect: 'vendor';
       command: string;
       value: Scalar | null;
       parameterized?: never;
     })
+  | (ActionCardIdentity & {
+      dialect: 'vendor';
+      command: string;
+      textEncoding: 'array' | 'string';
+      textLimit: number;
+      plugId?: 'action_tts';
+      parameterized?: never;
+    });
+type Dialect = 'miot' | 'vendor';
+type ActionCard =
+  | MiotActionCard
+  | VendorActionCard
   | (ActionCardIdentity & { dialect: Dialect; command: string; parameterized: true });
 
 interface InputCard {
@@ -83,12 +93,19 @@ const nameOf = (value: unknown) =>
   typeof value === 'string' && value.trim() && value.length <= 256 ? value : undefined;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-function hasParameters(row: JsonObject): boolean {
+function hasExtraParameters(row: JsonObject, allowPlugId = false): boolean {
+  const keys = allowPlugId
+    ? ['attr', 'attr_new', 'extra']
+    : ['plug_id', 'attr', 'attr_new', 'extra'];
   return (
-    ['plug_id', 'attr', 'attr_new', 'extra'].some((key) => row[key] != null && row[key] !== '') ||
+    keys.some((key) => row[key] != null && row[key] !== '') ||
     truthyFlag(row.need_fill) ||
     row.need_fill === '1'
   );
+}
+
+function hasParameters(row: JsonObject): boolean {
+  return hasExtraParameters(row, false);
 }
 
 function hasValidValue(property: CloudProperty, value: unknown): value is Scalar {
@@ -154,9 +171,23 @@ function actionCard(card: JsonObject, spec: CloudDeviceSpec): ActionCard | undef
       return;
     const base = { name, saId, command, dialect: 'vendor' as const };
     const { value } = parsed.data.payload;
-    return !hasParameters(card) && !hasParameters(payload) && (value === null || isScalar(value))
-      ? { ...base, value }
-      : { ...base, parameterized: true };
+    if (!hasParameters(card) && !hasParameters(payload) && (value === null || isScalar(value)))
+      return { ...base, value };
+    if (
+      !hasParameters(card) &&
+      !hasExtraParameters(payload, true) &&
+      payload.plug_id === 'action_tts'
+    ) {
+      if (command === 'tts' && value === null)
+        return { ...base, textEncoding: 'array', textLimit: 500 };
+      if (
+        (command === 'tts' || command === 'act_player_tts') &&
+        typeof value === 'string' &&
+        value.length > 0
+      )
+        return { ...base, textEncoding: 'string', textLimit: 500, plugId: 'action_tts' };
+    }
+    return { ...base, parameterized: true };
   }
   const standard = miotActionCard(card, spec, payload, command, { name, saId });
   if (standard) return standard;
@@ -177,14 +208,13 @@ function miotActionCard(
   { name, saId }: ActionCardIdentity,
 ): MiotActionCard | undefined {
   if (hasParameters(card) || payload.attr_new != null) return;
-  if (command === 'action' && !payload.attr) {
+  if (command === 'action' && !hasExtraParameters(payload, true)) {
     const slot = asObject(payload.value);
     const action = spec.actions.find((a) => a.siid === slot?.siid && a.aiid === slot?.aiid);
     const input = list(slot?.in);
     const specInfo = asObject(card.spec_info);
     if (
       !action ||
-      input.length !== action.inputs.length ||
       (specInfo?.pea_name && specInfo.pea_name !== action.name) ||
       (specInfo?.service_name && specInfo.service_name !== action.serviceName)
     )
@@ -196,24 +226,37 @@ function miotActionCard(
       action.inputs.length === 1 &&
       action.inputs[0]?.format === 'string';
     const tts =
-      payload.plug_id === 'SceneTTS' &&
+      (payload.plug_id === 'SceneTTS' || payload.plug_id === 'action_tts') &&
       action.name === 'play-text' &&
       action.inputs.length === 1 &&
       action.inputs[0]?.format === 'string';
-    if (payload.plug_id && !virtual && !tts) return;
+    const directive =
+      (payload.plug_id === 'action_custom_directives' ||
+        payload.plug_id === 'act_custom_directives') &&
+      action.name === 'execute-text-directive' &&
+      action.inputs.length >= 1 &&
+      action.inputs.length <= 2 &&
+      action.inputs[0]?.format === 'string' &&
+      (action.inputs.length === 1 || action.inputs[1]?.format === 'bool');
+    if (payload.plug_id && !virtual && !tts && !directive) return;
+    const templateEmpty = (tts || directive) && input.length === 0;
+    if (!templateEmpty && input.length !== action.inputs.length) return;
     const fields: ValueField[] = [];
     for (const [index, property] of action.inputs.entries()) {
-      const ref = asObject(input[index]);
-      if (ref?.piid !== property.piid) return;
+      const ref = templateEmpty ? undefined : asObject(input[index]);
+      if (!templateEmpty && ref?.piid !== property.piid) return;
       if (
         !payload.plug_id &&
-        ref.value != null &&
+        ref?.value != null &&
         !(property.format === 'string' && ref.value === '')
       ) {
         if (!hasValidValue(property, ref.value)) return;
         fields.push({ property, fixed: ref.value });
       } else {
-        fields.push({ property, ...((virtual || tts) && { textLimit: 500 }) });
+        fields.push({
+          property,
+          ...((virtual || tts || directive) && property.format === 'string' && { textLimit: 500 }),
+        });
       }
     }
     return {
@@ -224,7 +267,15 @@ function miotActionCard(
       ...(virtual && { virtual: true }),
     };
   }
-  if (command !== 'set_properties' || payload.plug_id || list(payload.value).length !== 1) return;
+  if (
+    command !== 'set_properties' ||
+    payload.plug_id ||
+    (payload.extra != null && payload.extra !== '') ||
+    truthyFlag(payload.need_fill) ||
+    payload.need_fill === '1' ||
+    list(payload.value).length !== 1
+  )
+    return;
   const slot = asObject(list(payload.value)[0]);
   const property = spec.properties.find(
     (p) => p.siid === slot?.siid && p.piid === slot?.piid && p.access.includes('write'),
@@ -632,6 +683,9 @@ export function describeAppCards(catalogue: AppCatalogue) {
       ...('range' in c && c.range && { range: c.range }),
       ...('value' in c && c.value !== undefined && { fixedValue: c.value }),
       ...('virtual' in c && c.virtual && { virtualEvent: true }),
+      ...('textEncoding' in c && {
+        inputs: [{ name: 'text', format: 'string' as const, textLimit: c.textLimit }],
+      }),
       ...('fields' in c &&
         c.fields?.length && {
           inputs: c.fields.map(({ property, fixed, textLimit }) => ({
@@ -677,10 +731,20 @@ export function wireAppAction(
   let value: unknown;
   let command: string;
   if (card.dialect === 'vendor') {
-    if (ref.value !== undefined || ref.inputs !== undefined)
-      invalid('A fixed vendor App action card does not accept value or inputs');
     command = card.command;
-    value = card.value;
+    if ('textEncoding' in card) {
+      if (ref.value !== undefined) invalid('Use inputs for an App action card');
+      const inputs = ref.inputs ?? [];
+      if (inputs.length !== 1) invalid('Inputs do not match the App action card');
+      const text = inputs[0];
+      if (typeof text !== 'string' || !text.trim() || text.length > card.textLimit)
+        invalid('App text parameter is empty or too long');
+      value = card.textEncoding === 'array' ? [text] : text;
+    } else {
+      if (ref.value !== undefined || ref.inputs !== undefined)
+        invalid('A fixed vendor App action card does not accept value or inputs');
+      value = card.value;
+    }
   } else if ('aiid' in card.address) {
     command = 'action';
     if (ref.value !== undefined) invalid('Use inputs for an App action card');
@@ -721,6 +785,7 @@ export function wireAppAction(
       did: device.did,
       model: device.model,
       ...(!vendor && { uid }),
+      ...(card.dialect === 'vendor' && 'plugId' in card && card.plugId && { plug_id: card.plugId }),
       value,
     },
     protocol_type: vendor ? 1 : 2,

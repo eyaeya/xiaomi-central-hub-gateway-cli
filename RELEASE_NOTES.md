@@ -1,3 +1,11 @@
+# XGG v3.6.2 · 修复 Windows 云端写锁并支持 App 音箱播报与文本指令
+
+- **Windows 云端写操作修复（#237 / #238）**：感谢 @JohnHao421 定位并提交 PR。跳过 Windows 目录句柄上的 `fchmod(0o700)`，并为 `habit-learning-study.ts` 与 `learn-lifecycle.ts` 的目录 `fsync` 补齐 `EINVAL` / `EISDIR` / `ENOTSUP` / `EPERM` 容错（保留 `open` 与非白名单错误严格失败）。
+- **App 自动化音箱播报与文本指令（#236）**：支持经已验证的厂商音箱 TTS 卡（`plug_id: "action_tts"`：`tts` 数组编码与 `tts` / `act_player_tts` 字符串编码）以及 MIoT `play-text`（`SceneTTS` / `action_tts`）和 `execute-text-directive`（`action_custom_directives` / `act_custom_directives`，兼容空模板与占位模板），同时支持 `migrate` 设备替换核对。厂商 `custom_directives` 等未标定参数卡继续保持只读。
+- **文档与 Skill 同步**：更新 `cloud-app` 接口说明及随包 **XGG-Mijia-CLI** 的 `app-rule-schema.md` 写法示例。
+
+如需立即升级，已通过 npm 全局安装的用户可运行 `xgg update`，再用 `xgg --version` 核对。请让 Agent 重新读取更新后的 **XGG-Mijia-CLI** Skill。
+
 # XGG v3.6.1 · 自动升级诊断
 
 ## 为什么能查到新版，却还没有自动升级？

@@ -589,6 +589,38 @@ test('skips directory fchmod on win32 directory handles', async (t) => {
   }
 });
 
+test('tolerates directory fsync EPERM while preserving unexpected sync errors', async (t) => {
+  const parent = await fs.mkdtemp(join(tmpdir(), 'xgg-habit-artifact-sync-'));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const { HabitLearningPrivateArtifacts } = await import(studyModuleUrl);
+  const originalOpen = fs.open;
+  let code = 'EPERM';
+  fs.open = async (...args) => {
+    const handle = await originalOpen.call(fs, ...args);
+    const sync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      if ((await handle.stat()).isDirectory()) {
+        const error = new Error(`${code}: simulated directory fsync failure`);
+        error.code = code;
+        throw error;
+      }
+      return sync();
+    };
+    return handle;
+  };
+  try {
+    const artifacts = new HabitLearningPrivateArtifacts({ path: join(parent, 'study-ok') });
+    await artifacts.initialize();
+    assert.equal((await fs.stat(artifacts.paths.study)).isDirectory(), true);
+
+    code = 'EIO';
+    const failing = new HabitLearningPrivateArtifacts({ path: join(parent, 'study-fail') });
+    await assert.rejects(() => failing.initialize(), /EIO: simulated directory fsync failure/);
+  } finally {
+    fs.open = originalOpen;
+  }
+});
+
 async function sha256(value) {
   const { createHash } = await import('node:crypto');
   return createHash('sha256').update(value, 'utf8').digest('hex');

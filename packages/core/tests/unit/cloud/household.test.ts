@@ -142,6 +142,80 @@ it('blocks mismatched replacement cards and any already present destination', ()
     ),
   ).toThrow();
 });
+it('replaces vendor speaker TTS cards (array and string encodings) when catalogue matches', () => {
+  const speakerTarget = { ...device, did: 'speaker-new', name: 'New Speaker', model: 'demo.sp' };
+  const arrayCard = {
+    name: '播放指定文字',
+    saId: 3202,
+    dialect: 'vendor' as const,
+    command: 'tts',
+    textEncoding: 'array' as const,
+    textLimit: 500,
+  };
+  const stringCard = {
+    name: '播放指定文字',
+    saId: 2395,
+    dialect: 'vendor' as const,
+    command: 'act_player_tts',
+    textEncoding: 'string' as const,
+    textLimit: 500,
+    plugId: 'action_tts' as const,
+  };
+  const cat = {
+    device: speakerTarget,
+    actions: new Map([
+      ['arr', arrayCard],
+      ['str', stringCard],
+    ]),
+    triggers: new Map(),
+    conditions: new Map(),
+    rawCards: new Map(),
+  } as unknown as AppCatalogue;
+  const vendorScene = {
+    scene_action: {
+      actions: [
+        {
+          type: 0,
+          sa_id: 3202,
+          protocol_type: 1,
+          payload_json: {
+            did: 'speaker-old',
+            model: 'demo.sp',
+            command: 'tts',
+            value: ['门已开启'],
+          },
+        },
+        {
+          type: 0,
+          sa_id: 2395,
+          protocol_type: 1,
+          payload_json: {
+            did: 'speaker-old',
+            model: 'demo.sp',
+            command: 'act_player_tts',
+            plug_id: 'action_tts',
+            value: '欢迎回家',
+          },
+        },
+      ],
+    },
+  };
+  const replaced = replaceReferences(vendorScene, 'speaker-old', cat);
+  expect(replaced.count).toBe(2);
+  expect(replaced.output.scene_action).toMatchObject({
+    actions: [
+      { payload_json: { did: 'speaker-new', command: 'tts', value: ['门已开启'] } },
+      {
+        payload_json: {
+          did: 'speaker-new',
+          command: 'act_player_tts',
+          plug_id: 'action_tts',
+          value: '欢迎回家',
+        },
+      },
+    ],
+  });
+});
 it('does not send a stale move or skip scope validation', async () => {
   const { api, transport } = fake();
   vi.spyOn(api, 'home').mockResolvedValue({
