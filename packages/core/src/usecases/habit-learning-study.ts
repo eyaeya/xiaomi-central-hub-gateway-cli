@@ -602,7 +602,8 @@ async function ensurePrivateDirectory(path: string, label: string): Promise<void
     handle = await fs.open(path, privateOpenFlags('directory-read'));
     const stat = await handle.stat();
     if (!stat.isDirectory()) throw new Error(`${label} is not a directory: ${path}`);
-    await handle.chmod(0o700);
+    // Windows returns EPERM for fchmod on a directory handle; NTFS ACLs do not use POSIX mode bits.
+    if (process.platform !== 'win32') await handle.chmod(0o700);
   } catch (error) {
     if (hasErrorCode(error, 'ELOOP')) {
       throw new Error(`Refusing symbolic-link ${label}: ${path}`, { cause: error });

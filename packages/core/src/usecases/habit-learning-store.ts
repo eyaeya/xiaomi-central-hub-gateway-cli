@@ -643,7 +643,8 @@ async function hardenPrivateDirectory(path: string, label: string): Promise<void
     }
     const openedStat = await handle.stat();
     if (!openedStat.isDirectory()) throw new Error(`${label} is not a directory: ${path}`);
-    await handle.chmod(0o700);
+    // Windows returns EPERM for fchmod on a directory handle; NTFS ACLs do not use POSIX mode bits.
+    if (process.platform !== 'win32') await handle.chmod(0o700);
   } finally {
     await handle?.close();
   }
