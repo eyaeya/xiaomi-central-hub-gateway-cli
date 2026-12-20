@@ -11,6 +11,9 @@ import historyFixture from '../../../../../fixtures/responses/cloud-app/history-
 import listFixture from '../../../../../fixtures/responses/cloud-app/list-synthetic.json' with {
   type: 'json',
 };
+import speakerTtsFixture from '../../../../../fixtures/responses/cloud-app/tca-speaker-tts-synthetic.json' with {
+  type: 'json',
+};
 import tcaFixture from '../../../../../fixtures/responses/cloud-app/tca-synthetic.json' with {
   type: 'json',
 };
@@ -2879,5 +2882,299 @@ describe('Mi Home App workflows', () => {
       ],
       userClarifications: [{ statement: '用户说明' }],
     });
+  });
+
+  function fakeSpeaker(groupIndex: 0 | 1) {
+    const tca = structuredClone(speakerTtsFixture);
+    const group = tca.TCA_list.model_TCA_list[groupIndex];
+    if (!group) throw new Error('Missing speaker fixture group');
+    const speakerDid = groupIndex === 0 ? 'speaker-vendor-1' : 'speaker-miot-1';
+    const speakerModel = group.model;
+    const speakerUrn = `urn:miot-spec-v2:device:speaker:0000A015:${speakerModel.replaceAll('.', '-')}:1`;
+    const simple = structuredClone(listFixture);
+    const details = structuredClone(detailsFixture);
+    const request = vi.fn(async (path: string, body: Record<string, unknown>) => {
+      if (path === '/v2/homeroom/gethome_merged')
+        return { homelist: [{ id: 1, name: '示例家庭', uid: 1 }] };
+      if (path === '/home/home_device_list')
+        return {
+          device_info: [
+            {
+              did: speakerDid,
+              name: '示例音箱',
+              model: speakerModel,
+              spec_type: speakerUrn,
+              home_id: '1',
+            },
+          ],
+          has_more: false,
+        };
+      if (path === '/v2/device/device_info')
+        return {
+          list: [
+            {
+              did: speakerDid,
+              name: '示例音箱',
+              model: speakerModel,
+              spec_type: speakerUrn,
+              home_id: '1',
+            },
+          ],
+        };
+      if (!path.startsWith(APP_SCENE_SERVICE)) throw new Error(`unexpected path: ${path}`);
+      switch (path.slice(APP_SCENE_SERVICE.length)) {
+        case 'GetSimpleSceneList':
+          return simple;
+        case 'GetSceneList':
+          return details;
+        case 'GetSceneTCAConfigV3':
+          return {
+            ...tca,
+            TCA_list: { model_TCA_list: [group] },
+          };
+        case 'Edit': {
+          simple.auto_scene_info_list.push({ scene_id: 99, name: body.name, enable: false });
+          details.scene_info_list.push({ ...body, scene_id: 99 });
+          return { scene_id: 99 };
+        }
+        default:
+          throw new Error(`unexpected fake route: ${path}`);
+      }
+    });
+    const getSpec = async () => ({
+      type: speakerUrn,
+      description: 'speaker',
+      services: [
+        {
+          iid: 7,
+          type: 'urn:miot-spec-v2:service:intelligent-speaker:0000789B:demo:1',
+          description: 'intelligent-speaker',
+          properties: [
+            {
+              iid: 1,
+              type: 'urn:miot-spec-v2:property:text-content:000000FA:demo:1',
+              description: 'text-content',
+              format: 'string',
+              access: [],
+            },
+            {
+              iid: 2,
+              type: 'urn:miot-spec-v2:property:silent-execution:000000FB:demo:1',
+              description: 'silent-execution',
+              format: 'bool',
+              access: [],
+            },
+          ],
+          actions: [
+            {
+              iid: 3,
+              type: 'urn:miot-spec-v2:action:play-text:00002841:demo:1',
+              description: 'play-text',
+              in: [1],
+              out: [],
+            },
+            {
+              iid: 4,
+              type: 'urn:miot-spec-v2:action:execute-text-directive:00002842:demo:1',
+              description: 'execute-text-directive',
+              in: [1, 2],
+              out: [],
+            },
+          ],
+        },
+      ],
+    });
+    return {
+      api: new AppAutomationClient({ request, getSpec }, { mutationKey: 'synthetic-key' }),
+      did: speakerDid,
+      request,
+    };
+  }
+
+  it('compiles and confirms verified vendor speaker TTS cards while keeping custom_directives read-only', async () => {
+    const { api, did: speakerDid, request } = fakeSpeaker(0);
+    const cards = describeAppCards(await appCatalogue(api, '1', speakerDid));
+    expect(cards.actions).toMatchObject([
+      {
+        dialect: 'vendor',
+        parameterized: false,
+        command: 'tts',
+        saId: 3202,
+        inputs: [{ name: 'text', format: 'string', textLimit: 500 }],
+      },
+      {
+        dialect: 'vendor',
+        parameterized: false,
+        command: 'act_player_tts',
+        saId: 2395,
+        inputs: [{ name: 'text', format: 'string', textLimit: 500 }],
+      },
+      {
+        dialect: 'vendor',
+        parameterized: true,
+        command: 'custom_directives',
+        saId: 3212,
+      },
+    ]);
+    const ttsArray = cards.actions[0]?.cardId;
+    const ttsString = cards.actions[1]?.cardId;
+    const directives = cards.actions[2]?.cardId;
+    if (!ttsArray || !ttsString || !directives) throw new Error('Missing vendor speaker cards');
+
+    const plan = await prepareAppScene(
+      api,
+      '1',
+      'automation',
+      {
+        name: '音箱播报示例',
+        trigger: { type: 'daily', at: '08:00' },
+        actions: [
+          { did: speakerDid, cardId: ttsArray, inputs: ['门已开启'], delaySeconds: 10 },
+          { did: speakerDid, cardId: ttsString, inputs: ['欢迎回家'] },
+        ],
+      },
+      '1',
+    );
+    expect(plan.body.scene_action).toMatchObject({
+      actions: [
+        {
+          id: 3202,
+          sa_id: 3202,
+          protocol_type: 1,
+          payload_json: { command: 'tts', value: ['门已开启'], delay_time: 10 },
+        },
+        {
+          id: 2395,
+          sa_id: 2395,
+          protocol_type: 1,
+          payload_json: {
+            command: 'act_player_tts',
+            plug_id: 'action_tts',
+            value: '欢迎回家',
+            delay_time: 0,
+          },
+        },
+      ],
+    });
+    expect(plan.body.scene_action.actions[0].payload_json).not.toHaveProperty('plug_id');
+    const save = vi.fn(async () => 'snapshot');
+    await expect(applyAppScene(api, plan, plan.planId, save)).resolves.toMatchObject({
+      enabled: false,
+      definitionConfirmed: true,
+    });
+    await expect(
+      prepareAppScene(
+        api,
+        '1',
+        'automation',
+        {
+          name: '拒绝自定义指令',
+          trigger: { type: 'daily', at: '08:00' },
+          actions: [{ did: speakerDid, cardId: directives, inputs: ['打开空调'] }],
+        },
+        '1',
+      ),
+    ).rejects.toThrow(/read-only/);
+    for (const bad of [
+      { did: speakerDid, cardId: ttsArray, value: '门已开启' },
+      { did: speakerDid, cardId: ttsArray, inputs: [] },
+      { did: speakerDid, cardId: ttsArray, inputs: ['   '] },
+      { did: speakerDid, cardId: ttsArray, inputs: ['x'.repeat(501)] },
+      { did: speakerDid, cardId: ttsArray, inputs: ['a', 'b'] },
+    ]) {
+      await expect(
+        prepareAppScene(
+          api,
+          '1',
+          'automation',
+          { name: '非法播报', trigger: { type: 'daily', at: '08:00' }, actions: [bad] },
+          '1',
+        ),
+      ).rejects.toThrow();
+    }
+    expect(request.mock.calls.filter(([path]) => path.endsWith('/Edit'))).toHaveLength(1);
+  });
+
+  it('compiles and confirms MIoT play-text and execute-text-directive cards with empty or placeholder templates', async () => {
+    const { api, did: speakerDid } = fakeSpeaker(1);
+    const cards = describeAppCards(await appCatalogue(api, '1', speakerDid));
+    expect(cards.actions.every((card) => card.parameterized === false)).toBe(true);
+    const [playEmpty, playPlaceholder, dirEmpty, dirPlaceholder] = cards.actions.map(
+      (c) => c.cardId,
+    );
+    if (!playEmpty || !playPlaceholder || !dirEmpty || !dirPlaceholder)
+      throw new Error('Missing MIoT speaker cards');
+
+    const plan = await prepareAppScene(
+      api,
+      '1',
+      'automation',
+      {
+        name: 'MIoT 音箱示例',
+        trigger: { type: 'daily', at: '08:30' },
+        actions: [
+          { did: speakerDid, cardId: playEmpty, inputs: ['早上好'] },
+          { did: speakerDid, cardId: playPlaceholder, inputs: ['出门提醒'] },
+          { did: speakerDid, cardId: dirEmpty, inputs: ['打开客厅灯', false] },
+          { did: speakerDid, cardId: dirPlaceholder, inputs: ['关掉空调', true] },
+        ],
+      },
+      '1',
+    );
+    expect(
+      plan.body.scene_action.actions.map((a: { payload_json: unknown }) => a.payload_json),
+    ).toMatchObject([
+      {
+        command: 'action',
+        value: { siid: 7, aiid: 3, in: [{ did: speakerDid, piid: 1, value: '早上好' }] },
+      },
+      {
+        command: 'action',
+        value: { siid: 7, aiid: 3, in: [{ did: speakerDid, piid: 1, value: '出门提醒' }] },
+      },
+      {
+        command: 'action',
+        value: {
+          siid: 7,
+          aiid: 4,
+          in: [
+            { did: speakerDid, piid: 1, value: '打开客厅灯' },
+            { did: speakerDid, piid: 2, value: false },
+          ],
+        },
+      },
+      {
+        command: 'action',
+        value: {
+          siid: 7,
+          aiid: 4,
+          in: [
+            { did: speakerDid, piid: 1, value: '关掉空调' },
+            { did: speakerDid, piid: 2, value: true },
+          ],
+        },
+      },
+    ]);
+    await expect(
+      applyAppScene(
+        api,
+        plan,
+        plan.planId,
+        vi.fn(async () => 'snapshot'),
+      ),
+    ).resolves.toMatchObject({ enabled: false, definitionConfirmed: true });
+    await expect(
+      prepareAppScene(
+        api,
+        '1',
+        'automation',
+        {
+          name: '错误指令参数',
+          trigger: { type: 'daily', at: '08:30' },
+          actions: [{ did: speakerDid, cardId: dirEmpty, inputs: ['测试', 'not-bool'] }],
+        },
+        '1',
+      ),
+    ).rejects.toThrow();
   });
 });

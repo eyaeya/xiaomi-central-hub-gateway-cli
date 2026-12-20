@@ -2,6 +2,10 @@
 
 米家云端设备控制与小米中枢网关极客版命令行工具。安装后提供 `xgg`：直接读写米家设备，自主取码登录中枢，读取设备/规则/变量，编辑自动化规则图、管理变量与备份、学习家庭习惯，并读取规则运行日志与 trace。
 
+## v3.6.2 · Windows 写锁修复与 App 音箱播报
+
+修复 Windows 上云端写操作获取目录锁时的 `EPERM fchmod` 问题（#237 / #238），并补齐其余目录 `fsync` 平台容错。App 自动化现已支持已验证的厂商音箱播报卡（`action_tts`）与 MIoT `play-text` / `execute-text-directive` 卡片；未标定的厂商 `custom_directives` 仍保持只读（#236）。
+
 ## v3.6.1 · 自动升级诊断
 
 `xgg update --check` 只查询。即使查到新版，普通查询仍可能处于自动检查冷却期。查看 `automaticCheck.nextEligibleAt` 了解最早可检查时间，查看 `lastResult` 区分上次已是最新和实际完成升级。要立即升级 npm 全局安装，请运行 `xgg update`。

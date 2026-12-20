@@ -1,0 +1,165 @@
+{
+  "TCA_list": {
+    "model_TCA_list": [
+      {
+        "model": "demo.speaker.vendor",
+        "dids": [
+          {
+            "did": "speaker-vendor-1"
+          }
+        ],
+        "value": {
+          "action_list": [
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": "3202",
+              "name": "播放指定文字",
+              "payload": {
+                "command": "demo.speaker.vendor.tts",
+                "value": null,
+                "plug_id": "action_tts",
+                "attr": null
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": "2395",
+              "name": "播放指定文字（字符串）",
+              "payload": {
+                "command": "demo.speaker.vendor.act_player_tts",
+                "value": "action_tts",
+                "plug_id": "action_tts",
+                "attr": null
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 1,
+              "sa_id": "3212",
+              "name": "自定义指令",
+              "payload": {
+                "command": "demo.speaker.vendor.custom_directives",
+                "value": null,
+                "plug_id": "action_custom_directives",
+                "attr": null
+              }
+            }
+          ],
+          "launch": []
+        }
+      },
+      {
+        "model": "demo.speaker.miot",
+        "dids": [
+          {
+            "did": "speaker-miot-1"
+          }
+        ],
+        "value": {
+          "action_list": [
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": "69854",
+              "name": "播放指定文字",
+              "payload": {
+                "command": "demo.speaker.miot.action",
+                "value": {
+                  "siid": 7,
+                  "aiid": 3,
+                  "in": []
+                },
+                "plug_id": "action_tts",
+                "attr": null
+              },
+              "spec_info": {
+                "service_name": "intelligent-speaker",
+                "pea_name": "play-text"
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": "14364",
+              "name": "播放指定文字（占位）",
+              "payload": {
+                "command": "demo.speaker.miot.action",
+                "value": {
+                  "siid": 7,
+                  "aiid": 3,
+                  "in": [
+                    {
+                      "piid": 1,
+                      "value": ""
+                    }
+                  ]
+                },
+                "plug_id": "action_tts",
+                "attr": null
+              },
+              "spec_info": {
+                "service_name": "intelligent-speaker",
+                "pea_name": "play-text"
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": "69853",
+              "name": "执行文本指令",
+              "payload": {
+                "command": "demo.speaker.miot.action",
+                "value": {
+                  "siid": 7,
+                  "aiid": 4,
+                  "in": []
+                },
+                "plug_id": "action_custom_directives",
+                "attr": null
+              },
+              "spec_info": {
+                "service_name": "intelligent-speaker",
+                "pea_name": "execute-text-directive"
+              }
+            },
+            {
+              "type": 0,
+              "protocol_type": 2,
+              "sa_id": "14365",
+              "name": "自定义指令（占位）",
+              "payload": {
+                "command": "demo.speaker.miot.action",
+                "value": {
+                  "siid": 7,
+                  "aiid": 4,
+                  "in": [
+                    {
+                      "piid": 1,
+                      "value": ""
+                    },
+                    {
+                      "piid": 2,
+                      "value": ""
+                    }
+                  ]
+                },
+                "plug_id": "act_custom_directives",
+                "attr": null
+              },
+              "spec_info": {
+                "service_name": "intelligent-speaker",
+                "pea_name": "execute-text-directive"
+              }
+            }
+          ],
+          "launch": []
+        }
+      }
+    ]
+  },
+  "has_more": false,
+  "max_did": "",
+  "max_home_id": "1"
+}

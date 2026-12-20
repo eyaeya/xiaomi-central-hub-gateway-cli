@@ -4188,9 +4188,17 @@ async function syncPrivateDirectory(path: string): Promise<void> {
   try {
     const stat = await directory.stat();
     if (!stat.isDirectory()) throw new ConfigError(`private parent is not a directory: ${path}`);
-    await directory.sync();
+    try {
+      await directory.sync();
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code: unknown }).code)
+          : '';
+      if (!['EINVAL', 'EISDIR', 'ENOTSUP', 'EPERM'].includes(code)) throw error;
+    }
   } finally {
-    await directory.close();
+    await directory.close().catch(() => {});
   }
 }
 

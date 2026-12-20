@@ -57,6 +57,7 @@
 - `parameterized: true` 是只读卡。固定值卡省略 `value` 和 `inputs`，所选卡已有自己的值。厂商固定动作和命名事件沿用这条规则。
 - 可调属性按 `range: [min,max,step]` 填 `value`。阈值触发或条件还要核对目录的 `operator`。单个数字、布尔或字面量按实际卡片类型填写。
 - 设备动作的 `inputs` 按目录顺序填写，跳过已有 `fixed` 的参数。零个可填参数时省略 `inputs`。同一设备的厂商卡和 MIoT 卡也各自有独立 ID。
+- 小爱音箱播报卡（厂商 `action_tts` 与 MIoT `play-text`）传 `inputs: ["播报内容"]`（去空白非空，上限 500 字符）；MIoT `execute-text-directive` 传 `inputs: ["指令内容", false]`（第二个布尔参数控制静默执行）。厂商 `custom_directives` 第二参数未标定，仍为只读。
 - 虚拟接收触发卡的 `value` 是完整事件文本；虚拟发送动作的 `inputs` 是完整文本的单元素数组。联动按 [米极桥](miji-bridge.md) 核对双方卡片和信号。
 
 ### 品类与循环边界
