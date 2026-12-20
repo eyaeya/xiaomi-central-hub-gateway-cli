@@ -323,3 +323,36 @@ const lockHolderSource = String.raw`
     }
   });
 `;
+
+test('skips directory fchmod on win32 directory handles', async (t) => {
+  const parent = await fs.mkdtemp(join(tmpdir(), 'xgg-habit-store-win32-'));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const studyPath = join(parent, 'study');
+  const { HabitLearningStudyStore } = await import(storeModuleUrl);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const originalOpen = fs.open;
+  fs.open = async (...args) => {
+    const handle = await originalOpen.call(fs, ...args);
+    const chmod = handle.chmod.bind(handle);
+    handle.chmod = async (mode) => {
+      if ((await handle.stat()).isDirectory()) {
+        const error = new Error('EPERM: operation not permitted, fchmod');
+        error.code = 'EPERM';
+        throw error;
+      }
+      return chmod(mode);
+    };
+    return handle;
+  };
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  try {
+    const store = new HabitLearningStudyStore({ path: studyPath });
+    await store.withLock(async (transaction) => {
+      await transaction.writeState({ version: 1 });
+    });
+    assert.deepEqual(await store.readState(), { version: 1 });
+  } finally {
+    fs.open = originalOpen;
+    Object.defineProperty(process, 'platform', platform);
+  }
+});

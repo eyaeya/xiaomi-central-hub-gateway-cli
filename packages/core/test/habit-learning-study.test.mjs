@@ -559,6 +559,36 @@ test('atomic replacement publishes complete JSON and cleans temporary files', as
   );
 });
 
+test('skips directory fchmod on win32 directory handles', async (t) => {
+  const parent = await fs.mkdtemp(join(tmpdir(), 'xgg-habit-artifact-win32-'));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const { HabitLearningPrivateArtifacts } = await import(studyModuleUrl);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const originalOpen = fs.open;
+  fs.open = async (...args) => {
+    const handle = await originalOpen.call(fs, ...args);
+    const chmod = handle.chmod.bind(handle);
+    handle.chmod = async (mode) => {
+      if ((await handle.stat()).isDirectory()) {
+        const error = new Error('EPERM: operation not permitted, fchmod');
+        error.code = 'EPERM';
+        throw error;
+      }
+      return chmod(mode);
+    };
+    return handle;
+  };
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  try {
+    const artifacts = new HabitLearningPrivateArtifacts({ path: join(parent, 'study') });
+    await artifacts.initialize();
+    assert.equal((await fs.stat(artifacts.paths.study)).isDirectory(), true);
+  } finally {
+    fs.open = originalOpen;
+    Object.defineProperty(process, 'platform', platform);
+  }
+});
+
 async function sha256(value) {
   const { createHash } = await import('node:crypto');
   return createHash('sha256').update(value, 'utf8').digest('hex');
